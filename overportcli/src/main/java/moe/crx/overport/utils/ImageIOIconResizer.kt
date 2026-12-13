@@ -9,7 +9,10 @@ import javax.imageio.ImageIO
 
 object ImageIOIconResizer : IconResizer {
     override fun resize(bytes: ByteArray, width: Int, height: Int): ByteArray {
-        val original = ImageIO.read(ByteArrayInputStream(bytes))
+        if (bytes.isEmpty() || width <= 0 || height <= 0) {
+            return bytes
+        }
+        val original = ImageIO.read(ByteArrayInputStream(bytes)) ?: return bytes
         val resized = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
 
         resized.createGraphics().apply {
