@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.LocalOverlayBackHandlerRegistry
+import moe.crx.overport.app.LocalPermissionSnapshot
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.model.AppUpdateState
 import moe.crx.overport.app.model.AppUpdateViewModel
@@ -46,6 +47,7 @@ fun AppUpdateDialog(
     supportsDirectInstall: Boolean,
 ) {
     val strings = LocalAppStrings.current
+    val permissions = LocalPermissionSnapshot.current
     val backRegistry = LocalOverlayBackHandlerRegistry.current
     val update = updateViewModel.availableUpdate() ?: return
     val state = updateViewModel.updateState
@@ -149,7 +151,7 @@ fun AppUpdateDialog(
                     }
 
                     is AppUpdateState.ReadyToInstall -> {
-                        if (state.needsPermission) {
+                        if (state.needsPermission && !permissions.canRequestPackageInstalls) {
                             Text(
                                 text = strings.metaInstallPermissionHint,
                                 style = MaterialTheme.typography.bodySmall,

@@ -52,6 +52,7 @@ sealed class AppUpdateState {
     data class Error(
         val kind: UpdateErrorKind,
         val rawMessage: String? = null,
+        val update: AppUpdateInfo? = null,
     ) : AppUpdateState()
 }
 
@@ -67,6 +68,8 @@ class AppUpdateViewModel(
     private val preferencesStore = UpdatePreferencesStore(dataDirectory)
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
+    private var checkGeneration = 0L
+    private var downloadGeneration = 0L
 
     var preferences by mutableStateOf(preferencesStore.load())
         private set
@@ -110,6 +113,7 @@ class AppUpdateViewModel(
             is AppUpdateState.Downloading -> state.update
             is AppUpdateState.ReadyToInstall -> state.update
             is AppUpdateState.Exported -> state.update
+            is AppUpdateState.Error -> state.update
             else -> null
         }
     }
@@ -139,7 +143,10 @@ class AppUpdateViewModel(
         )
         preferencesStore.save(preferences)
         if (updateState !is AppUpdateState.Downloading) {
+            checkGeneration++
             checkJob?.cancel()
+            checkJob = null
+            showUpdateDialog = false
             updateState = AppUpdateState.Idle
             checkForUpdates(userInitiated = false)
         }
@@ -155,6 +162,7 @@ class AppUpdateViewModel(
 
     fun cancelDownload() {
         val downloading = updateState as? AppUpdateState.Downloading ?: return
+        downloadGeneration++
         downloadJob?.cancel()
         downloadJob = null
         updateState = AppUpdateState.Available(downloading.update)
@@ -173,6 +181,7 @@ class AppUpdateViewModel(
         reconcilePendingLatestInstall()
         val activeChannel = preferences.channel
         val installedLatestId = preferences.installedLatestReleaseId
+        val generation = ++checkGeneration
         checkJob = viewModelScope.launch {
             updateState = AppUpdateState.Checking
             try {
@@ -183,7 +192,7 @@ class AppUpdateViewModel(
                         installedLatestReleaseId = installedLatestId,
                     )
                 }
-                if (preferences.channel != activeChannel) {
+                if (generation != checkGeneration || preferences.channel != activeChannel) {
                     return@launch
                 }
                 when (result) {
@@ -200,15 +209,21 @@ class AppUpdateViewModel(
                     }
                 }
             } catch (error: CancellationException) {
-                if (updateState is AppUpdateState.Checking) {
+                if (generation == checkGeneration && updateState is AppUpdateState.Checking) {
                     updateState = AppUpdateState.Idle
                 }
                 throw error
             } catch (error: Throwable) {
-                if (userInitiated) {
-                    updateState = AppUpdateState.Error(UpdateErrorKind.CHECK_FAILED, error.message)
-                } else {
-                    updateState = AppUpdateState.Idle
+                if (generation == checkGeneration) {
+                    updateState = if (userInitiated) {
+                        AppUpdateState.Error(UpdateErrorKind.CHECK_FAILED, error.message)
+                    } else {
+                        AppUpdateState.Idle
+                    }
+                }
+            } finally {
+                if (generation == checkGeneration) {
+                    checkJob = null
                 }
             }
         }
@@ -227,6 +242,7 @@ class AppUpdateViewModel(
             return
         }
 
+        val generation = ++downloadGeneration
         downloadJob = viewModelScope.launch {
             updateState = AppUpdateState.Downloading(
                 update = update,
@@ -254,7 +270,7 @@ class AppUpdateViewModel(
                             lastEmitMs = now
                             lastProgress = fraction
                             viewModelScope.launch(Dispatchers.Main.immediate) {
-                                if (updateState is AppUpdateState.Downloading) {
+                                if (generation == downloadGeneration && updateState is AppUpdateState.Downloading) {
                                     updateState = AppUpdateState.Downloading(
                                         update = update,
                                         progress = fraction,
@@ -266,16 +282,23 @@ class AppUpdateViewModel(
                         }
                     }
                 }
+                if (generation != downloadGeneration) {
+                    return@launch
+                }
                 triggerInstall(update, apkFile)
             } catch (error: CancellationException) {
-                if (updateState is AppUpdateState.Downloading) {
+                if (generation == downloadGeneration && updateState is AppUpdateState.Downloading) {
                     updateState = AppUpdateState.Available(update)
                 }
                 throw error
             } catch (error: Throwable) {
-                updateState = AppUpdateState.Error(UpdateErrorKind.DOWNLOAD_FAILED, error.message)
+                if (generation == downloadGeneration) {
+                    updateState = AppUpdateState.Error(UpdateErrorKind.DOWNLOAD_FAILED, error.message, update)
+                }
             } finally {
-                downloadJob = null
+                if (generation == downloadGeneration) {
+                    downloadJob = null
+                }
             }
         }
     }
@@ -323,7 +346,7 @@ class AppUpdateViewModel(
                 updateState = AppUpdateState.Exported(update, result.apkFile)
             }
             is ApkInstallResult.Failed -> {
-                updateState = AppUpdateState.Error(UpdateErrorKind.INSTALL_FAILED, result.message)
+                updateState = AppUpdateState.Error(UpdateErrorKind.INSTALL_FAILED, result.message, update)
             }
         }
     }

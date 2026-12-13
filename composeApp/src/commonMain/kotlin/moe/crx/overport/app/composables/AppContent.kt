@@ -135,9 +135,10 @@ fun AppContent(
             val patcherListState = rememberLazyListState()
             val controlsScrollState = rememberScrollState()
             val settingsScrollState = rememberScrollState()
+            val updateDialogVisible = updateViewModel.showUpdateDialog && updateViewModel.availableUpdate() != null
             val hasBlockingOverlay = backHandlerRegistry.hasActiveOverlay ||
                 libraryViewModel.activeSsoLogin != null ||
-                updateViewModel.showUpdateDialog
+                updateDialogVisible
             val tabsEnabled = !viewModel.working && !viewModel.isApkLoaded() && !hasBlockingOverlay
             val totalTabs = 4
 
@@ -388,7 +389,7 @@ fun AppContent(
                 itemsEnabled = tabsEnabled,
             )
 
-            if (updateViewModel.showUpdateDialog) {
+            if (updateDialogVisible) {
                 AppUpdateDialog(
                     updateViewModel = updateViewModel,
                     supportsDirectInstall = libraryViewModel.platformBridge.supportsDirectApkInstall,
