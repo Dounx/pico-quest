@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.LocalPermissionSnapshot
 import moe.crx.overport.app.MetaSsoLoginView
 import moe.crx.overport.app.screenWidthDp
 import moe.crx.overport.app.i18n.AppStrings
@@ -755,8 +756,9 @@ private fun QuestAppCard(
                 }
 
                 is AppInstallState.ReadyToInstall -> {
+                    val permissions = LocalPermissionSnapshot.current
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (installState.needsPermission) {
+                        if (installState.needsPermission && !permissions.canRequestPackageInstalls) {
                             Text(
                                 text = strings.metaInstallPermissionHint,
                                 style = MaterialTheme.typography.bodySmall,

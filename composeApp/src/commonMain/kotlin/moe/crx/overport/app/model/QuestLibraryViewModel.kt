@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -94,6 +95,7 @@ sealed class AppInstallState {
         val obbFiles: List<File>,
         val packageName: String,
         val needsPermission: Boolean = false,
+        val baselineUpdateTimeMillis: Long = 0L,
     ) : AppInstallState()
     data class Exported(val apkFile: File) : AppInstallState()
     data object Installed : AppInstallState()
@@ -113,6 +115,7 @@ class QuestLibraryViewModel(
     private val inFlightCovers = mutableSetOf<String>()
     private val coverCacheDir = File(dataDirectory, "cover_cache")
     private var installedPackages by mutableStateOf<Set<String>>(emptySet())
+    private var refreshLibraryJob: Job? = null
     private var refreshInstalledJob: Job? = null
 
     var accountSession by mutableStateOf<MetaAccountSession?>(null)
@@ -253,8 +256,11 @@ class QuestLibraryViewModel(
     fun signOut() {
         activeJobs.values.forEach { it.cancel() }
         activeJobs.clear()
+        refreshLibraryJob?.cancel()
+        refreshLibraryJob = null
         refreshInstalledJob?.cancel()
         refreshInstalledJob = null
+        isLoadingLibrary = false
         sessionStore.clear()
         platformBridge.clearAuthCookies()
         accountSession = null
@@ -274,29 +280,44 @@ class QuestLibraryViewModel(
     override fun onCleared() {
         activeJobs.values.forEach { it.cancel() }
         activeJobs.clear()
+        refreshLibraryJob?.cancel()
+        refreshInstalledJob?.cancel()
         super.onCleared()
     }
 
     fun refreshLibrary() {
         val session = accountSession ?: return
-        if (isLoadingLibrary) {
+        if (refreshLibraryJob?.isActive == true || isLoadingLibrary) {
             return
         }
-        viewModelScope.launch {
+        var jobRef: Job? = null
+        val job = viewModelScope.launch {
             isLoadingLibrary = true
             libraryError = null
-            runCatching {
-                withContext(Dispatchers.IO) {
+            try {
+                val apps = withContext(Dispatchers.IO) {
                     storeClient.fetchOwnedQuestApps(session.accessToken)
                 }
-            }.onSuccess { apps ->
+                if (accountSession !== session) {
+                    return@launch
+                }
                 libraryApps = apps
                 refreshInstalledStates()
-            }.onFailure { error ->
-                libraryError = LibraryErrorMessage(LibraryErrorKind.LOAD_LIBRARY, error.message)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (accountSession === session) {
+                    libraryError = LibraryErrorMessage(LibraryErrorKind.LOAD_LIBRARY, error.message)
+                }
+            } finally {
+                if (refreshLibraryJob === jobRef) {
+                    refreshLibraryJob = null
+                    isLoadingLibrary = false
+                }
             }
-            isLoadingLibrary = false
         }
+        jobRef = job
+        refreshLibraryJob = job
     }
 
     fun refreshInstalledStates() {
@@ -305,16 +326,30 @@ class QuestLibraryViewModel(
             installedPackages = emptySet()
             return
         }
+        val session = accountSession
         refreshInstalledJob?.cancel()
         refreshInstalledJob = viewModelScope.launch {
             val uniquePackages = appsSnapshot
                 .map { it.packageName }
                 .filter { it.isNotBlank() }
                 .distinct()
-            val detected = withContext(Dispatchers.IO) {
-                uniquePackages.filterTo(mutableSetOf()) { pkg ->
-                    platformBridge.isPackageInstalled(pkg)
+            val (detected, updateTimes, canInstallPackages) = withContext(Dispatchers.IO) {
+                val installedSet = mutableSetOf<String>()
+                val times = mutableMapOf<String, Long>()
+                uniquePackages.forEach { pkg ->
+                    val updateTime = platformBridge.packageLastUpdateTimeMillis(pkg)
+                    val isInstalled = updateTime > 0L || platformBridge.isPackageInstalled(pkg)
+                    if (isInstalled) {
+                        installedSet.add(pkg)
+                        if (updateTime > 0L) {
+                            times[pkg] = updateTime
+                        }
+                    }
                 }
+                Triple(installedSet, times, platformBridge.canRequestPackageInstalls())
+            }
+            if (accountSession !== session) {
+                return@launch
             }
             installedPackages = detected
             val installedToClean = mutableListOf<Pair<String, File?>>()
@@ -322,10 +357,19 @@ class QuestLibraryViewModel(
                 val current = appStates[app.appId]
                 if (current !is AppInstallState.Working) {
                     val installed = app.packageName.isNotBlank() && detected.contains(app.packageName)
-                    if (installed) {
-                        if (current is AppInstallState.ReadyToInstall) {
+                    if (current is AppInstallState.ReadyToInstall) {
+                        val currentUpdateTime = updateTimes[app.packageName] ?: 0L
+                        val installCompleted = !current.needsPermission && installed && (
+                            current.baselineUpdateTimeMillis == 0L ||
+                                currentUpdateTime > current.baselineUpdateTimeMillis
+                            )
+                        if (installCompleted) {
                             installedToClean.add(app.appId to current.patchedApk)
+                            appStates[app.appId] = AppInstallState.Installed
+                        } else if (current.needsPermission && canInstallPackages) {
+                            appStates[app.appId] = current.copy(needsPermission = false)
                         }
+                    } else if (installed) {
                         appStates[app.appId] = AppInstallState.Installed
                     } else if (current is AppInstallState.Installed) {
                         appStates[app.appId] = AppInstallState.Idle
@@ -543,9 +587,9 @@ class QuestLibraryViewModel(
                 }
 
                 val effectivePackage = downloadedPackage.packageName.ifBlank { app.packageName }
-                triggerInstall(app.appId, patchedApk, extraObbFiles, effectivePackage)
+                triggerInstall(app.appId, patchedApk, extraObbFiles, effectivePackage, session)
             } catch (error: CancellationException) {
-                if (accountSession != null && appStates[app.appId] is AppInstallState.Working) {
+                if (accountSession === session && appStates[app.appId] is AppInstallState.Working) {
                     if (app.packageName.isNotBlank() && app.packageName in installedPackages) {
                         appStates[app.appId] = AppInstallState.Installed
                     } else {
@@ -554,9 +598,11 @@ class QuestLibraryViewModel(
                 }
                 throw error
             } catch (error: Throwable) {
-                appStates[app.appId] = AppInstallState.Failed(
-                    LibraryErrorMessage(LibraryErrorKind.DOWNLOAD_ADAPT, error.message)
-                )
+                if (accountSession === session) {
+                    appStates[app.appId] = AppInstallState.Failed(
+                        LibraryErrorMessage(LibraryErrorKind.DOWNLOAD_ADAPT, error.message)
+                    )
+                }
             } finally {
                 if (activeJobs[app.appId] === jobRef) {
                     activeJobs.remove(app.appId)
@@ -572,9 +618,28 @@ class QuestLibraryViewModel(
 
     fun installReadyApp(app: QuestLibraryApp) {
         val ready = appStates[app.appId] as? AppInstallState.ReadyToInstall ?: return
-        viewModelScope.launch {
-            triggerInstall(app.appId, ready.patchedApk, ready.obbFiles, ready.packageName)
+        if (activeJobs[app.appId]?.isActive == true) {
+            return
         }
+        val session = accountSession ?: return
+        var jobRef: Job? = null
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                triggerInstall(app.appId, ready.patchedApk, ready.obbFiles, ready.packageName, session)
+            } catch (error: CancellationException) {
+                if (accountSession === session && appStates[app.appId] is AppInstallState.Working) {
+                    appStates[app.appId] = ready
+                }
+                throw error
+            } finally {
+                if (activeJobs[app.appId] === jobRef) {
+                    activeJobs.remove(app.appId)
+                }
+            }
+        }
+        jobRef = job
+        activeJobs[app.appId] = job
+        job.start()
     }
 
     fun launchApp(app: QuestLibraryApp): Boolean {
@@ -590,7 +655,15 @@ class QuestLibraryViewModel(
         patchedApk: File,
         obbFiles: List<File>,
         packageName: String,
+        expectedSession: MetaAccountSession? = accountSession,
     ) {
+        val baselineUpdateTime = withContext(Dispatchers.IO) {
+            platformBridge.packageLastUpdateTimeMillis(packageName)
+        }
+        if (expectedSession != null && accountSession !== expectedSession) {
+            return
+        }
+
         if (obbFiles.isNotEmpty() && packageName.isNotBlank()) {
             appStates[appId] = AppInstallState.Working(
                 stage = InstallStage.INSTALLING,
@@ -600,6 +673,9 @@ class QuestLibraryViewModel(
             val obbError = withContext(Dispatchers.IO) {
                 platformBridge.stageObbFiles(obbFiles, packageName)
             }
+            if (expectedSession != null && accountSession !== expectedSession) {
+                return
+            }
             if (obbError != null) {
                 appStates[appId] = AppInstallState.Failed(
                     LibraryErrorMessage(LibraryErrorKind.DOWNLOAD_ADAPT, obbError)
@@ -608,6 +684,9 @@ class QuestLibraryViewModel(
             }
         }
 
+        if (expectedSession != null && accountSession !== expectedSession) {
+            return
+        }
         appStates[appId] = AppInstallState.Working(
             stage = InstallStage.INSTALLING,
             progress = 0.98f,
@@ -621,6 +700,7 @@ class QuestLibraryViewModel(
                     obbFiles = obbFiles,
                     packageName = packageName,
                     needsPermission = false,
+                    baselineUpdateTimeMillis = baselineUpdateTime,
                 )
                 statusBanner = LibraryBannerMessage.InstallerOpened
             }
@@ -630,6 +710,7 @@ class QuestLibraryViewModel(
                     obbFiles = obbFiles,
                     packageName = packageName,
                     needsPermission = true,
+                    baselineUpdateTimeMillis = baselineUpdateTime,
                 )
                 statusBanner = LibraryBannerMessage.InstallPermissionRequired
             }
