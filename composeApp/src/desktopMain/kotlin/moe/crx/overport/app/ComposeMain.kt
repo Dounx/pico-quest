@@ -4,7 +4,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.*
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
@@ -18,6 +23,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import moe.crx.overport.app.composables.AppContent
 import moe.crx.overport.app.model.MainViewModel
+import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.utils.DesktopUtil.defaultWorkspace
 import moe.crx.overport.utils.ImageIOIconResizer
 import org.jetbrains.compose.resources.painterResource
@@ -27,7 +33,11 @@ import overportapp.composeapp.generated.resources.select_a_file
 import overportapp.composeapp.generated.resources.window_icon
 import java.awt.Frame
 import java.awt.datatransfer.DataFlavor
-import java.io.*
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) = application {
@@ -40,7 +50,11 @@ fun main(args: Array<String>) = application {
         dataDir.mkdirs()
 
         val selectFileString = stringResource(Res.string.select_a_file)
+        val platformBridge = remember { DesktopPlatformAppBridge() }
         val viewModel: MainViewModel = viewModel { MainViewModel(dataDir, ImageIOIconResizer) }
+        val libraryViewModel: QuestLibraryViewModel = viewModel {
+            QuestLibraryViewModel(dataDir, platformBridge)
+        }
         val openFlow = remember { MutableSharedFlow<Pair<String, InputStream>?>() }
         val saveFlow = remember { MutableSharedFlow<OutputStream?>() }
         var lastOpenedDirectory by remember { mutableStateOf("") }
@@ -96,6 +110,7 @@ fun main(args: Array<String>) = application {
         ) {
             AppContent(
                 viewModel = viewModel,
+                libraryViewModel = libraryViewModel,
                 openFile = {
                     val fileDialog = SystemFileChooser(selectFileString).apply {
                         currentDirectory = File(lastOpenedDirectory)

@@ -1,12 +1,30 @@
 package moe.crx.overport.app.composables
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -17,11 +35,13 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withContext
 import moe.crx.overport.app.model.GithubRelease
 import moe.crx.overport.app.model.MainViewModel
+import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.app.theme.OverportTheme
 import moe.crx.overport.versions.VersionManager
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import overportapp.composeapp.generated.resources.Res
+import overportapp.composeapp.generated.resources.library_nav_item
 import overportapp.composeapp.generated.resources.overport
 import overportapp.composeapp.generated.resources.patcher_nav_item
 import overportapp.composeapp.generated.resources.update_available
@@ -32,6 +52,7 @@ import java.io.OutputStream
 @Composable
 fun AppContent(
     viewModel: MainViewModel,
+    libraryViewModel: QuestLibraryViewModel,
     openFile: () -> Unit,
     saveFile: (String) -> Unit,
     openFlow: MutableSharedFlow<Pair<String, InputStream>?>,
@@ -40,10 +61,24 @@ fun AppContent(
     OverportTheme(darkTheme = true) {
         val snackbarHostState = remember { SnackbarHostState() }
 
-        val patcherNavItem =
-            BottomNavItem(stringResource(Res.string.patcher_nav_item), Icons.Filled.Build, Icons.Outlined.Build) {
-                PatcherScreen(viewModel, snackbarHostState, openFile, saveFile, openFlow, saveFlow)
-            }
+        val libraryNavItem = BottomNavItem(
+            name = stringResource(Res.string.library_nav_item),
+            selectedIcon = Icons.Filled.SportsEsports,
+            icon = Icons.Outlined.SportsEsports,
+        ) {
+            QuestLibraryScreen(
+                viewModel = libraryViewModel,
+                snackbarHostState = snackbarHostState,
+            )
+        }
+
+        val patcherNavItem = BottomNavItem(
+            name = stringResource(Res.string.patcher_nav_item),
+            selectedIcon = Icons.Filled.Build,
+            icon = Icons.Outlined.Build,
+        ) {
+            PatcherScreen(viewModel, snackbarHostState, openFile, saveFile, openFlow, saveFlow)
+        }
 
         var versionToUpdate by remember { mutableStateOf<GithubRelease?>(null) }
         val urlHandler = LocalUriHandler.current
@@ -91,7 +126,7 @@ fun AppContent(
                     ),
                 )
             },
-            navigationItems = listOf(patcherNavItem),
+            navigationItems = listOf(libraryNavItem, patcherNavItem),
             itemsEnabled = !viewModel.working && !viewModel.isApkLoaded()
         )
     }
