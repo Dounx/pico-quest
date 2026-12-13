@@ -93,6 +93,7 @@ fun QuestLibraryScreen(
     viewModel: QuestLibraryViewModel,
     snackbarHostState: SnackbarHostState,
     searchFocusRequester: FocusRequester = remember { FocusRequester() },
+    focusSearchRequestToken: Int = 0,
     gridState: LazyGridState = rememberLazyGridState(),
     onSearchFocusChanged: (Boolean) -> Unit = {},
 ) {
@@ -150,6 +151,7 @@ fun QuestLibraryScreen(
                 filterMode = viewModel.filterMode,
                 onFilterChange = { viewModel.filterMode = it },
                 searchFocusRequester = searchFocusRequester,
+                focusSearchRequestToken = focusSearchRequestToken,
                 onSearchFocusChanged = onSearchFocusChanged,
             )
 
@@ -470,9 +472,20 @@ private fun SearchAndFilterRow(
     filterMode: LibraryFilterMode,
     onFilterChange: (LibraryFilterMode) -> Unit,
     searchFocusRequester: FocusRequester,
+    focusSearchRequestToken: Int,
     onSearchFocusChanged: (Boolean) -> Unit,
 ) {
     val strings = LocalAppStrings.current
+
+    DisposableEffect(Unit) {
+        onDispose { onSearchFocusChanged(false) }
+    }
+
+    LaunchedEffect(focusSearchRequestToken) {
+        if (focusSearchRequestToken > 0) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.crx.overport.app.LocalOverlayBackHandlerRegistry
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.model.MainViewModel
 import moe.crx.overport.versions.OverportRelease
@@ -21,9 +22,20 @@ import moe.crx.overport.versions.OverportRelease
 fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, onCancel: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val strings = LocalAppStrings.current
+    val backRegistry = LocalOverlayBackHandlerRegistry.current
+    val currentOnCancel by rememberUpdatedState(onCancel)
     val scope = rememberCoroutineScope()
     var loadedReleases by remember {
         mutableStateOf<Pair<List<OverportRelease>, List<OverportRelease>>?>(null)
+    }
+
+    DisposableEffect(backRegistry) {
+        val handler: () -> Boolean = {
+            currentOnCancel()
+            true
+        }
+        backRegistry.push(handler)
+        onDispose { backRegistry.remove(handler) }
     }
 
     LaunchedEffect(viewModel.versionManager) {

@@ -29,10 +29,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.LocalOverlayBackHandlerRegistry
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.model.AppUpdateState
 import moe.crx.overport.app.model.AppUpdateViewModel
@@ -45,8 +48,21 @@ fun AppUpdateDialog(
     supportsDirectInstall: Boolean,
 ) {
     val strings = LocalAppStrings.current
+    val backRegistry = LocalOverlayBackHandlerRegistry.current
     val update = updateViewModel.availableUpdate() ?: return
     val state = updateViewModel.updateState
+    val currentState by rememberUpdatedState(state)
+
+    DisposableEffect(backRegistry) {
+        val handler: () -> Boolean = {
+            if (currentState !is AppUpdateState.Downloading) {
+                updateViewModel.dismissDialog()
+            }
+            true
+        }
+        backRegistry.push(handler)
+        onDispose { backRegistry.remove(handler) }
+    }
 
     AlertDialog(
         onDismissRequest = {

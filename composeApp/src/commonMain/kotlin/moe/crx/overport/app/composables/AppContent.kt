@@ -125,11 +125,15 @@ fun AppContent(
             val scope = rememberCoroutineScope()
             var selectedTabIndex by remember { mutableIntStateOf(0) }
             var isSearchFocused by remember { mutableStateOf(false) }
+            var focusSearchRequestToken by remember { mutableIntStateOf(0) }
             val searchFocusRequester = remember { FocusRequester() }
             val libraryGridState = rememberLazyGridState()
             val controlsScrollState = rememberScrollState()
             val settingsScrollState = rememberScrollState()
-            val tabsEnabled = !viewModel.working && !viewModel.isApkLoaded()
+            val hasBlockingOverlay = backHandlerRegistry.hasActiveOverlay ||
+                libraryViewModel.activeSsoLogin != null ||
+                updateViewModel.showUpdateDialog
+            val tabsEnabled = !viewModel.working && !viewModel.isApkLoaded() && !hasBlockingOverlay
             val totalTabs = 4
 
             fun handleInputCommand(command: PicoInputCommand) {
@@ -150,18 +154,18 @@ fun AppContent(
                         }
                     }
                     PicoInputCommand.FocusSearch -> {
-                        if (tabsEnabled) {
+                        if (!hasBlockingOverlay && tabsEnabled && libraryViewModel.accountSession != null) {
                             selectedTabIndex = 0
-                            runCatching { searchFocusRequester.requestFocus() }
+                            focusSearchRequestToken++
                         }
                     }
                     PicoInputCommand.Refresh -> {
-                        if (selectedTabIndex == 0 && libraryViewModel.accountSession != null) {
+                        if (!hasBlockingOverlay && selectedTabIndex == 0 && libraryViewModel.accountSession != null) {
                             libraryViewModel.refreshLibrary()
                         }
                     }
                     PicoInputCommand.OpenLogin -> {
-                        if (tabsEnabled) {
+                        if (!hasBlockingOverlay && tabsEnabled) {
                             selectedTabIndex = 0
                             if (libraryViewModel.accountSession == null) {
                                 libraryViewModel.startNativeSsoLogin()
@@ -207,6 +211,7 @@ fun AppContent(
                     viewModel = libraryViewModel,
                     snackbarHostState = snackbarHostState,
                     searchFocusRequester = searchFocusRequester,
+                    focusSearchRequestToken = focusSearchRequestToken,
                     gridState = libraryGridState,
                     onSearchFocusChanged = { focused -> isSearchFocused = focused },
                 )
@@ -276,6 +281,7 @@ fun AppContent(
             DynamicScaffold(
                 modifier = Modifier.picoGlobalShortcuts(
                     isTextInputFocused = isSearchFocused,
+                    suppressNonBackShortcuts = hasBlockingOverlay,
                     onCommand = ::handleInputCommand,
                 ),
                 snackbarHost = { SnackbarHost(snackbarHostState) },

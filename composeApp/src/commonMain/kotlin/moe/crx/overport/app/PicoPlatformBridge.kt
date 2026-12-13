@@ -2,6 +2,7 @@ package moe.crx.overport.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
 import java.io.File
 
 data class PlatformPermissionSnapshot(
@@ -12,7 +13,10 @@ data class PlatformPermissionSnapshot(
 val LocalPermissionSnapshot = compositionLocalOf { PlatformPermissionSnapshot() }
 
 class OverlayBackHandlerRegistry {
-    private val handlers = mutableListOf<() -> Boolean>()
+    private val handlers = mutableStateListOf<() -> Boolean>()
+
+    val hasActiveOverlay: Boolean
+        get() = handlers.isNotEmpty()
 
     fun push(handler: () -> Boolean) {
         handlers.add(handler)

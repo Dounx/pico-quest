@@ -127,12 +127,13 @@ fun Modifier.picoSpatialInteractive(
 
 fun Modifier.picoGlobalShortcuts(
     isTextInputFocused: Boolean = false,
+    suppressNonBackShortcuts: Boolean = false,
     onCommand: (PicoInputCommand) -> Unit,
 ): Modifier = onPreviewKeyEvent { event ->
     if (event.type != KeyEventType.KeyDown) {
         return@onPreviewKeyEvent false
     }
-    val command = mapKeyEventToCommand(event, isTextInputFocused)
+    val command = mapKeyEventToCommand(event, isTextInputFocused, suppressNonBackShortcuts)
     if (command != null) {
         onCommand(command)
         true
@@ -145,10 +146,19 @@ private fun isControllerActivationKey(key: Key): Boolean {
     return key == Key.ButtonA
 }
 
-private fun mapKeyEventToCommand(event: KeyEvent, isTextInputFocused: Boolean): PicoInputCommand? {
+private fun mapKeyEventToCommand(
+    event: KeyEvent,
+    isTextInputFocused: Boolean,
+    suppressNonBackShortcuts: Boolean,
+): PicoInputCommand? {
+    if (event.key == Key.Escape || event.key == Key.ButtonB) {
+        return PicoInputCommand.NavigateBack
+    }
+    if (suppressNonBackShortcuts) {
+        return null
+    }
     val modifierPressed = event.isCtrlPressed || event.isMetaPressed
     return when {
-        event.key == Key.Escape || event.key == Key.ButtonB -> PicoInputCommand.NavigateBack
         event.key == Key.ButtonL1 -> PicoInputCommand.PreviousTab
         event.key == Key.ButtonR1 -> PicoInputCommand.NextTab
         event.key == Key.ButtonX -> PicoInputCommand.Refresh
