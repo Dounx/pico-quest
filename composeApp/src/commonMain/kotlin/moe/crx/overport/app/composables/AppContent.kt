@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Keyboard
@@ -65,8 +66,10 @@ import moe.crx.overport.app.input.PicoInputCommand
 import moe.crx.overport.app.input.PicoInputMode
 import moe.crx.overport.app.input.picoGlobalShortcuts
 import moe.crx.overport.app.model.AppUpdateViewModel
+import moe.crx.overport.app.model.FeedbackViewModel
 import moe.crx.overport.app.model.MainViewModel
 import moe.crx.overport.app.model.QuestLibraryViewModel
+import moe.crx.overport.feedback.FeedbackIssueCategory
 import moe.crx.overport.app.theme.OverportTheme
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
@@ -94,6 +97,9 @@ fun AppContent(
     val updateViewModel: AppUpdateViewModel = viewModel {
         AppUpdateViewModel(viewModel.dataDirectory, libraryViewModel.platformBridge)
     }
+    val feedbackViewModel: FeedbackViewModel = viewModel {
+        FeedbackViewModel(viewModel.dataDirectory, libraryViewModel.platformBridge)
+    }
 
     LaunchedEffect(currentLanguage) {
         Locale.setDefault(currentLanguage.locale)
@@ -110,10 +116,17 @@ fun AppContent(
             val scope = rememberCoroutineScope()
             var selectedTabIndex by remember { mutableIntStateOf(0) }
             var isSearchFocused by remember { mutableStateOf(false) }
+            var isFeedbackTextFocused by remember { mutableStateOf(false) }
             val searchFocusRequester = remember { FocusRequester() }
             val libraryGridState = rememberLazyGridState()
             val tabsEnabled = !viewModel.working && !viewModel.isApkLoaded()
             val totalTabs = 4
+
+            LaunchedEffect(feedbackViewModel.statusBanner) {
+                val message = feedbackViewModel.statusBanner ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(message)
+                feedbackViewModel.clearStatusBanner()
+            }
 
             fun handleInputCommand(command: PicoInputCommand) {
                 when (command) {
@@ -153,6 +166,8 @@ fun AppContent(
                     }
                     PicoInputCommand.NavigateBack -> {
                         when {
+                            feedbackViewModel.showFeedbackDialog -> feedbackViewModel.dismissDialog()
+                            updateViewModel.showUpdateDialog -> updateViewModel.dismissDialog()
                             libraryViewModel.activeSsoLogin != null -> libraryViewModel.cancelSsoLogin()
                             viewModel.isApkLoaded() && !viewModel.working -> scope.launch { viewModel.cancel() }
                             selectedTabIndex == 0 && libraryViewModel.searchQuery.isNotEmpty() -> {
@@ -188,6 +203,15 @@ fun AppContent(
                     searchFocusRequester = searchFocusRequester,
                     gridState = libraryGridState,
                     onSearchFocusChanged = { focused -> isSearchFocused = focused },
+                    onReportAppIssue = { app, defaultCategory, errorDetail ->
+                        feedbackViewModel.openFeedbackForApp(
+                            appName = app.displayName,
+                            packageName = app.packageName,
+                            appVersion = app.versionName,
+                            defaultCategory = defaultCategory,
+                            errorDetail = errorDetail,
+                        )
+                    },
                 )
             }
 
@@ -196,7 +220,23 @@ fun AppContent(
                 selectedIcon = Icons.Filled.AutoFixHigh,
                 icon = Icons.Outlined.AutoFixHigh,
             ) {
-                PatcherScreen(viewModel, snackbarHostState, openFile, saveFile, openFlow, saveFlow)
+                PatcherScreen(
+                    viewModel = viewModel,
+                    snackbarHostState = snackbarHostState,
+                    openFile = openFile,
+                    saveFile = saveFile,
+                    openFlow = openFlow,
+                    saveFlow = saveFlow,
+                    onReportPatchIssue = { appName, packageName, version, errorDetail ->
+                        feedbackViewModel.openFeedbackForApp(
+                            appName = appName,
+                            packageName = packageName,
+                            appVersion = version,
+                            defaultCategory = FeedbackIssueCategory.PATCH_INSTALL_FAILED,
+                            errorDetail = errorDetail,
+                        )
+                    },
+                )
             }
 
             val controlsNavItem = BottomNavItem(
@@ -219,6 +259,7 @@ fun AppContent(
                     platformBridge = libraryViewModel.platformBridge,
                     metaAccountDisplayName = libraryViewModel.accountSession?.displayName,
                     updateViewModel = updateViewModel,
+                    feedbackViewModel = feedbackViewModel,
                     onSelectLanguage = { selected ->
                         currentLanguage = selected
                         languageStore.save(selected)
@@ -239,7 +280,7 @@ fun AppContent(
 
             DynamicScaffold(
                 modifier = Modifier.picoGlobalShortcuts(
-                    isTextInputFocused = isSearchFocused,
+                    isTextInputFocused = isSearchFocused || isFeedbackTextFocused,
                     onCommand = ::handleInputCommand,
                 ),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -265,6 +306,19 @@ fun AppContent(
                             }
                         },
                         actions = {
+                            AssistChip(
+                                onClick = { feedbackViewModel.openGeneralFeedback() },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.BugReport,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                label = { Text(strings.feedbackReportAction) },
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+
                             AssistChip(
                                 onClick = {
                                     if (tabsEnabled) {
@@ -312,6 +366,13 @@ fun AppContent(
                 AppUpdateDialog(
                     updateViewModel = updateViewModel,
                     supportsDirectInstall = libraryViewModel.platformBridge.supportsDirectApkInstall,
+                )
+            }
+
+            if (feedbackViewModel.showFeedbackDialog) {
+                AppFeedbackDialog(
+                    feedbackViewModel = feedbackViewModel,
+                    onTextFocusChanged = { focused -> isFeedbackTextFocused = focused },
                 )
             }
         }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Download
@@ -72,6 +73,7 @@ import moe.crx.overport.app.model.AppInstallState
 import moe.crx.overport.app.model.InstallStage
 import moe.crx.overport.app.model.LibraryFilterMode
 import moe.crx.overport.app.model.QuestLibraryViewModel
+import moe.crx.overport.feedback.FeedbackIssueCategory
 import moe.crx.overport.meta.QuestLibraryApp
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
@@ -84,6 +86,7 @@ fun QuestLibraryScreen(
     searchFocusRequester: FocusRequester = remember { FocusRequester() },
     gridState: LazyGridState = rememberLazyGridState(),
     onSearchFocusChanged: (Boolean) -> Unit = {},
+    onReportAppIssue: (QuestLibraryApp, FeedbackIssueCategory, String) -> Unit = { _, _, _ -> },
 ) {
     val strings = LocalAppStrings.current
     var showTokenDialog by remember { mutableStateOf(false) }
@@ -204,13 +207,23 @@ fun QuestLibraryScreen(
                                 LaunchedEffect(app.appId) {
                                     viewModel.loadCoverIfNeeded(app)
                                 }
+                                val currentState = viewModel.appStates[app.appId] ?: AppInstallState.Idle
                                 QuestAppCard(
                                     app = app,
                                     coverBitmap = viewModel.coverBitmaps[app.appId],
-                                    installState = viewModel.appStates[app.appId] ?: AppInstallState.Idle,
+                                    installState = currentState,
                                     onDownloadAndInstall = { viewModel.downloadPatchAndInstall(app) },
                                     onInstallReady = { viewModel.installReadyApp(app) },
                                     onLaunch = { viewModel.launchApp(app) },
+                                    onReportIssue = {
+                                        val defaultCategory = if (currentState is AppInstallState.Failed) {
+                                            FeedbackIssueCategory.PATCH_INSTALL_FAILED
+                                        } else {
+                                            FeedbackIssueCategory.CRASH_ON_LAUNCH
+                                        }
+                                        val errorText = (currentState as? AppInstallState.Failed)?.message ?: ""
+                                        onReportAppIssue(app, defaultCategory, errorText)
+                                    },
                                 )
                             }
                         }
@@ -468,6 +481,7 @@ private fun QuestAppCard(
     onDownloadAndInstall: () -> Unit,
     onInstallReady: () -> Unit,
     onLaunch: () -> Unit,
+    onReportIssue: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val primaryCardAction: (() -> Unit)? = when (installState) {
@@ -569,6 +583,17 @@ private fun QuestAppCard(
                             )
                         }
                     }
+                }
+
+                IconButton(
+                    onClick = onReportIssue,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BugReport,
+                        contentDescription = strings.feedbackReportAction,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -680,15 +705,29 @@ private fun QuestAppCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Button(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
-                            onClick = onDownloadAndInstall,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(strings.metaActionRetry)
+                            Button(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp),
+                                onClick = onDownloadAndInstall,
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(strings.metaActionRetry)
+                            }
+                            OutlinedButton(
+                                modifier = Modifier.height(52.dp),
+                                onClick = onReportIssue,
+                            ) {
+                                Icon(Icons.Default.BugReport, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.feedbackReportAction)
+                            }
                         }
                     }
                 }

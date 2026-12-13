@@ -17,9 +17,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
@@ -29,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.app.i18n.AppLanguage
@@ -47,6 +52,7 @@ import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.model.AppUpdateState
 import moe.crx.overport.app.model.AppUpdateViewModel
+import moe.crx.overport.app.model.FeedbackViewModel
 import moe.crx.overport.versions.VersionManager
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
@@ -57,6 +63,7 @@ fun SettingsScreen(
     platformBridge: PlatformAppBridge,
     metaAccountDisplayName: String?,
     updateViewModel: AppUpdateViewModel,
+    feedbackViewModel: FeedbackViewModel,
     onSelectLanguage: (AppLanguage) -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -136,6 +143,8 @@ fun SettingsScreen(
             supportsDirectInstall = platformBridge.supportsDirectApkInstall,
         )
 
+        AppFeedbackSectionCard(feedbackViewModel = feedbackViewModel)
+
         Card(
             shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -182,6 +191,132 @@ fun SettingsScreen(
                     label = strings.settingsAccountLabel,
                     value = metaAccountDisplayName ?: strings.settingsNotSignedIn,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppFeedbackSectionCard(
+    feedbackViewModel: FeedbackViewModel,
+) {
+    val strings = LocalAppStrings.current
+    val reports = feedbackViewModel.recentReports
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.BugReport,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.feedbackSectionTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = strings.feedbackSectionSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                FilledTonalButton(
+                    modifier = Modifier.height(48.dp),
+                    onClick = { feedbackViewModel.openGeneralFeedback() },
+                ) {
+                    Icon(Icons.Default.BugReport, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.feedbackOpenFormButton)
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+            if (reports.isEmpty()) {
+                Text(
+                    text = strings.feedbackNoReportsYet,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = "${strings.feedbackRecentReportsLabel} (${reports.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                reports.take(3).forEach { report ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = report.appName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(categoryLabel(report.category, strings))
+                                        if (report.packageName.isNotBlank()) {
+                                            append(" • ")
+                                            append(report.packageName)
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    feedbackViewModel.copySavedReport(report, strings.feedbackCopiedBanner)
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = strings.feedbackCopyReport,
+                                )
+                            }
+                            IconButton(
+                                onClick = { feedbackViewModel.openSavedReportGithub(report) },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.OpenInBrowser,
+                                    contentDescription = strings.feedbackSubmitGithub,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
