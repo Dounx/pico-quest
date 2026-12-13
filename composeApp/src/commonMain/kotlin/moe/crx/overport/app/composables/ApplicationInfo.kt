@@ -11,8 +11,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,7 +87,9 @@ fun ApplicationInfo(
     }
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box {
             FadeVisibility(!iconIsLoading) {
@@ -111,15 +115,25 @@ fun ApplicationInfo(
             }
         }
         Column(
-            modifier = Modifier.height(48.dp),
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             AnimatedContent(onlineLabel.takeIf { !forceLocalInfo } ?: applicationName) {
-                Text("$it ($applicationVersion)")
+                Text(
+                    text = "$it ($applicationVersion)",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Text(
-                applicationPackage.ifBlank { LocalAppStrings.current.unknownPackage },
-                color = MaterialTheme.colorScheme.secondary
+                text = applicationPackage.ifBlank { LocalAppStrings.current.unknownPackage },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

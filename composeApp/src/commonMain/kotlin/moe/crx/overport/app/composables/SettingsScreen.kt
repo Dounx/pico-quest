@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.LocalPermissionSnapshot
 import moe.crx.overport.app.PlatformAppBridge
@@ -426,39 +427,70 @@ private fun FoveatedRenderingSectionCard(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Visibility,
-                                    contentDescription = null,
-                                    tint = if (eyeTrackingGranted) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.tertiary
-                                    },
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Text(
-                                    text = if (eyeTrackingGranted) {
-                                        strings.foveationEyePermissionGranted
-                                    } else {
-                                        strings.foveationEyePermissionNeeded
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (!eyeTrackingGranted) {
-                                    OutlinedButton(
-                                        modifier = Modifier.height(42.dp),
-                                        onClick = { platformBridge.requestEyeTrackingPermission() },
-                                    ) {
-                                        Text(strings.foveationGrantEyePermission)
+                            val isCompactPermission = screenWidthDp() < 640.dp
+                            val permissionMessage: @Composable (Modifier) -> Unit = { msgModifier ->
+                                Row(
+                                    modifier = msgModifier,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Visibility,
+                                        contentDescription = null,
+                                        tint = if (eyeTrackingGranted) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.tertiary
+                                        },
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Text(
+                                        text = if (eyeTrackingGranted) {
+                                            strings.foveationEyePermissionGranted
+                                        } else {
+                                            strings.foveationEyePermissionNeeded
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            if (isCompactPermission) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    permissionMessage(Modifier.fillMaxWidth())
+                                    if (!eyeTrackingGranted) {
+                                        OutlinedButton(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(42.dp),
+                                            onClick = { platformBridge.requestEyeTrackingPermission() },
+                                        ) {
+                                            Text(strings.foveationGrantEyePermission)
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    permissionMessage(Modifier.weight(1f))
+                                    if (!eyeTrackingGranted) {
+                                        OutlinedButton(
+                                            modifier = Modifier.height(42.dp),
+                                            onClick = { platformBridge.requestEyeTrackingPermission() },
+                                        ) {
+                                            Text(strings.foveationGrantEyePermission)
+                                        }
                                     }
                                 }
                             }
@@ -897,7 +929,7 @@ private fun LanguageOptionCard(
 private fun SettingsInfoRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -909,6 +941,8 @@ private fun SettingsInfoRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
         )
     }
 }
