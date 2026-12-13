@@ -16,6 +16,15 @@ actual fun ByteArray.decodeBitmap(): ImageBitmap {
     return Image.makeFromEncoded(this).toComposeImageBitmap()
 }
 
+actual fun ByteArray.decodeBitmapSampled(maxDimensionPx: Int): ImageBitmap? {
+    if (isEmpty()) {
+        return null
+    }
+    return runCatching {
+        Image.makeFromEncoded(this).toComposeImageBitmap()
+    }.getOrNull()
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 actual fun screenWidthDp(): Dp {

@@ -15,6 +15,29 @@ actual fun ByteArray.decodeBitmap(): ImageBitmap {
     return BitmapFactory.decodeByteArray(this, 0, size).asImageBitmap()
 }
 
+actual fun ByteArray.decodeBitmapSampled(maxDimensionPx: Int): ImageBitmap? {
+    if (isEmpty()) {
+        return null
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(this, 0, size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        return null
+    }
+    var sampleSize = 1
+    if (maxDimensionPx > 0) {
+        while (bounds.outWidth / (sampleSize * 2) >= maxDimensionPx &&
+            bounds.outHeight / (sampleSize * 2) >= maxDimensionPx
+        ) {
+            sampleSize *= 2
+        }
+    }
+    val decodeOptions = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+    }
+    return BitmapFactory.decodeByteArray(this, 0, size, decodeOptions)?.asImageBitmap()
+}
+
 @Composable
 actual fun screenWidthDp(): Dp {
     return LocalConfiguration.current.screenWidthDp.dp

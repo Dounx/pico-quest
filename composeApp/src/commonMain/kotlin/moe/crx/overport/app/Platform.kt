@@ -16,5 +16,7 @@ expect fun getPlatform(): Platform
 
 expect fun ByteArray.decodeBitmap(): ImageBitmap
 
+expect fun ByteArray.decodeBitmapSampled(maxDimensionPx: Int): ImageBitmap?
+
 @Composable
 expect fun screenWidthDp(): Dp

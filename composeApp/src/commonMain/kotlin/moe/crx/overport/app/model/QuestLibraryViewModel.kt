@@ -1,5 +1,6 @@
 package moe.crx.overport.app.model
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,12 +15,14 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import moe.crx.overport.app.ApkInstallResult
 import moe.crx.overport.app.PlatformAppBridge
-import moe.crx.overport.app.decodeBitmap
+import moe.crx.overport.app.decodeBitmapSampled
 import moe.crx.overport.foveation.FoveationPreferencesStore
 import moe.crx.overport.meta.MetaAccountSession
 import moe.crx.overport.meta.MetaAuthClient
@@ -75,6 +78,11 @@ class QuestLibraryViewModel(
     private val sessionStore = MetaSessionStore(dataDirectory)
     private val activeJobs = mutableMapOf<String, Job>()
     private val runtimeCheckoutMutex = Mutex()
+    private val coverLoadSemaphore = Semaphore(4)
+    private val inFlightCovers = mutableSetOf<String>()
+    private val coverCacheDir = File(dataDirectory, "cover_cache")
+    private var installedPackages by mutableStateOf<Set<String>>(emptySet())
+    private var refreshInstalledJob: Job? = null
 
     var accountSession by mutableStateOf<MetaAccountSession?>(null)
         private set
@@ -206,12 +214,17 @@ class QuestLibraryViewModel(
     fun signOut() {
         activeJobs.values.forEach { it.cancel() }
         activeJobs.clear()
+        refreshInstalledJob?.cancel()
+        refreshInstalledJob = null
         sessionStore.clear()
         accountSession = null
         activeSsoLogin = null
         libraryApps = emptyList()
+        installedPackages = emptySet()
         libraryError = null
         appStates.clear()
+        coverBitmaps.clear()
+        inFlightCovers.clear()
     }
 
     override fun onCleared() {
@@ -243,49 +256,91 @@ class QuestLibraryViewModel(
     }
 
     fun refreshInstalledStates() {
-        libraryApps.forEach { app ->
-            val current = appStates[app.appId]
-            if (current !is AppInstallState.Working) {
-                val installed = app.packageName.isNotBlank() && platformBridge.isPackageInstalled(app.packageName)
-                if (installed) {
-                    appStates[app.appId] = AppInstallState.Installed
-                } else if (current is AppInstallState.Installed) {
-                    appStates[app.appId] = AppInstallState.Idle
+        val appsSnapshot = libraryApps
+        if (appsSnapshot.isEmpty()) {
+            installedPackages = emptySet()
+            return
+        }
+        refreshInstalledJob?.cancel()
+        refreshInstalledJob = viewModelScope.launch {
+            val uniquePackages = appsSnapshot
+                .map { it.packageName }
+                .filter { it.isNotBlank() }
+                .distinct()
+            val detected = withContext(Dispatchers.IO) {
+                uniquePackages.filterTo(mutableSetOf()) { pkg ->
+                    platformBridge.isPackageInstalled(pkg)
+                }
+            }
+            installedPackages = detected
+            libraryApps.forEach { app ->
+                val current = appStates[app.appId]
+                if (current !is AppInstallState.Working) {
+                    val installed = app.packageName.isNotBlank() && detected.contains(app.packageName)
+                    if (installed) {
+                        appStates[app.appId] = AppInstallState.Installed
+                    } else if (current is AppInstallState.Installed) {
+                        appStates[app.appId] = AppInstallState.Idle
+                    }
                 }
             }
         }
     }
 
     fun loadCoverIfNeeded(app: QuestLibraryApp) {
-        if (coverBitmaps.containsKey(app.appId)) {
+        if (coverBitmaps[app.appId] != null || !inFlightCovers.add(app.appId)) {
             return
         }
         val url = app.coverSquareUrl.ifBlank { app.coverLandscapeUrl }
         if (url.isBlank()) {
-            coverBitmaps[app.appId] = null
+            inFlightCovers.remove(app.appId)
             return
         }
-        coverBitmaps[app.appId] = null
-        viewModelScope.launch(Dispatchers.IO) {
-            val bitmap = runCatching {
-                HttpUtil.download(url, timeout = 15000).decodeBitmap()
-            }.getOrNull()
-            if (bitmap != null) {
-                withContext(Dispatchers.Main) {
+        viewModelScope.launch {
+            try {
+                val bitmap = coverLoadSemaphore.withPermit {
+                    withContext(Dispatchers.IO) {
+                        val safeId = app.appId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val cacheFile = File(coverCacheDir, "${safeId}_${url.hashCode().toUInt().toString(16)}.img")
+                        val cachedBytes = if (cacheFile.isFile && cacheFile.length() > 0L) {
+                            runCatching { cacheFile.readBytes() }.getOrNull()
+                        } else {
+                            null
+                        }
+                        val bytes = cachedBytes ?: runCatching {
+                            HttpUtil.download(url, timeout = 15_000)
+                        }.onSuccess { downloaded ->
+                            runCatching {
+                                coverCacheDir.mkdirs()
+                                val tmp = File(coverCacheDir, "${cacheFile.name}.tmp")
+                                tmp.writeBytes(downloaded)
+                                if (!tmp.renameTo(cacheFile)) {
+                                    cacheFile.writeBytes(downloaded)
+                                    tmp.delete()
+                                }
+                            }
+                        }.getOrNull()
+                        bytes?.decodeBitmapSampled(maxDimensionPx = 320)
+                    }
+                }
+                if (bitmap != null && accountSession != null) {
                     coverBitmaps[app.appId] = bitmap
                 }
+            } finally {
+                inFlightCovers.remove(app.appId)
             }
         }
     }
 
-    fun filteredApps(): List<QuestLibraryApp> {
+    private val filteredAppsState = derivedStateOf {
         val query = searchQuery.trim().lowercase()
-        return libraryApps.filter { app ->
+        val installedSet = installedPackages
+        libraryApps.filter { app ->
             val matchesQuery = query.isEmpty() ||
                 app.displayName.lowercase().contains(query) ||
                 app.packageName.lowercase().contains(query)
             val isInstalled = appStates[app.appId] is AppInstallState.Installed ||
-                (app.packageName.isNotBlank() && platformBridge.isPackageInstalled(app.packageName))
+                (app.packageName.isNotBlank() && installedSet.contains(app.packageName))
             val matchesFilter = when (filterMode) {
                 LibraryFilterMode.ALL -> true
                 LibraryFilterMode.INSTALLED -> isInstalled
@@ -294,6 +349,8 @@ class QuestLibraryViewModel(
             matchesQuery && matchesFilter
         }
     }
+
+    fun filteredApps(): List<QuestLibraryApp> = filteredAppsState.value
 
     fun downloadPatchAndInstall(app: QuestLibraryApp) {
         val session = accountSession ?: return
