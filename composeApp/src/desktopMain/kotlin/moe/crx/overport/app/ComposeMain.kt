@@ -22,6 +22,8 @@ import com.formdev.flatlaf.util.SystemFileChooser
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import moe.crx.overport.app.composables.AppContent
+import moe.crx.overport.app.i18n.AppLanguageStore
+import moe.crx.overport.app.i18n.stringsFor
 import moe.crx.overport.app.input.InputDeviceSnapshot
 import moe.crx.overport.app.input.PicoInputMode
 import moe.crx.overport.app.model.MainViewModel
@@ -29,10 +31,8 @@ import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.utils.DesktopUtil.defaultWorkspace
 import moe.crx.overport.utils.ImageIOIconResizer
 import org.jetbrains.compose.resources.painterResource
-import org.jetbrains.compose.resources.stringResource
 import overportapp.composeapp.generated.resources.Res
 import overportapp.composeapp.generated.resources.picoquest_icon
-import overportapp.composeapp.generated.resources.select_a_file
 import java.awt.datatransfer.DataFlavor
 import java.io.File
 import java.io.FileInputStream
@@ -50,7 +50,7 @@ fun main(args: Array<String>) = application {
         val dataDir = defaultWorkspace()
         dataDir.mkdirs()
 
-        val selectFileString = stringResource(Res.string.select_a_file)
+        val languageStore = remember(dataDir) { AppLanguageStore(dataDir) }
         val platformBridge = remember { DesktopPlatformAppBridge() }
         val viewModel: MainViewModel = viewModel { MainViewModel(dataDir, ImageIOIconResizer) }
         val libraryViewModel: QuestLibraryViewModel = viewModel {
@@ -119,7 +119,8 @@ fun main(args: Array<String>) = application {
                 viewModel = viewModel,
                 libraryViewModel = libraryViewModel,
                 openFile = {
-                    val fileDialog = SystemFileChooser(selectFileString).apply {
+                    val fileDialog = SystemFileChooser().apply {
+                        dialogTitle = stringsFor(languageStore.load()).selectApkToBegin
                         if (lastOpenedDirectory.isNotBlank()) {
                             currentDirectory = File(lastOpenedDirectory)
                         }
@@ -133,7 +134,8 @@ fun main(args: Array<String>) = application {
                     openFile(file)
                 },
                 saveFile = { name ->
-                    val fileDialog = SystemFileChooser(selectFileString).apply {
+                    val fileDialog = SystemFileChooser().apply {
+                        dialogTitle = stringsFor(languageStore.load()).selectApkToBegin
                         if (lastOpenedDirectory.isNotBlank()) {
                             currentDirectory = File(lastOpenedDirectory)
                         }

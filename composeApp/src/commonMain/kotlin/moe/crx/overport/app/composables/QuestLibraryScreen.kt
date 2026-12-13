@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,17 +20,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Key
@@ -36,7 +40,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -72,6 +75,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.MetaSsoLoginView
+import moe.crx.overport.app.screenWidthDp
 import moe.crx.overport.app.i18n.AppStrings
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
@@ -260,6 +264,7 @@ fun QuestLibraryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MetaSignInLanding(
     isAuthenticating: Boolean,
@@ -271,11 +276,14 @@ private fun MetaSignInLanding(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            modifier = Modifier.fillMaxWidth(0.86f),
+            modifier = Modifier
+                .fillMaxWidth(0.9f)
+                .widthIn(max = 760.dp),
             shape = RoundedCornerShape(28.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -307,9 +315,9 @@ private fun MetaSignInLanding(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     LandingStepPill(strings.metaStepSignIn)
                     LandingStepPill(strings.metaStepDownload)
@@ -334,9 +342,9 @@ private fun MetaSignInLanding(
                 if (isAuthenticating) {
                     CircularProgressIndicator()
                 } else {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Button(
                             modifier = Modifier.height(56.dp),
@@ -466,6 +474,7 @@ private fun AccountHeaderBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchAndFilterRow(
     searchQuery: String,
@@ -477,6 +486,7 @@ private fun SearchAndFilterRow(
     onSearchFocusChanged: (Boolean) -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val isCompact = screenWidthDp() < 760.dp
 
     DisposableEffect(Unit) {
         onDispose { onSearchFocusChanged(false) }
@@ -487,11 +497,8 @@ private fun SearchAndFilterRow(
             runCatching { searchFocusRequester.requestFocus() }
         }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+
+    val searchField: @Composable (Modifier) -> Unit = { fieldModifier ->
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
@@ -506,12 +513,13 @@ private fun SearchAndFilterRow(
             },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .weight(1f)
+            modifier = fieldModifier
                 .focusRequester(searchFocusRequester)
                 .onFocusChanged { onSearchFocusChanged(it.isFocused) },
         )
+    }
 
+    val filterChips: @Composable () -> Unit = {
         FilterChip(
             selected = filterMode == LibraryFilterMode.ALL,
             onClick = { onFilterChange(LibraryFilterMode.ALL) },
@@ -530,6 +538,30 @@ private fun SearchAndFilterRow(
             label = { Text(strings.metaFilterAvailable) },
             modifier = Modifier.height(48.dp),
         )
+    }
+
+    if (isCompact) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            searchField(Modifier.fillMaxWidth())
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                filterChips()
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            searchField(Modifier.weight(1f))
+            filterChips()
+        }
     }
 }
 

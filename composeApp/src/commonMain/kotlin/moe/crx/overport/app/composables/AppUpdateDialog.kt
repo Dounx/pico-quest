@@ -1,8 +1,6 @@
 package moe.crx.overport.app.composables
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -100,9 +98,7 @@ fun AppUpdateDialog(
         },
         text = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(animationSpec = tween(200)),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
@@ -110,7 +106,8 @@ fun AppUpdateDialog(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 200.dp),
+                        .weight(1f, fill = false)
+                        .heightIn(max = if (state is AppUpdateState.Downloading) 140.dp else 180.dp),
                 ) {
                     Text(
                         text = update.changelog.ifBlank { strings.updateNoChangelog },
