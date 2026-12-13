@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,9 +48,36 @@ actual fun MetaSsoLoginView(
     onCancel: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val backHandlerRegistry = LocalOverlayBackHandlerRegistry.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadingProgress by remember { mutableStateOf(0) }
     var callbackDispatched by remember(loginUrl) { mutableStateOf(false) }
+
+    DisposableEffect(backHandlerRegistry) {
+        val backHandler: () -> Boolean = {
+            val wv = webViewRef
+            if (wv != null && wv.canGoBack()) {
+                wv.goBack()
+                true
+            } else {
+                false
+            }
+        }
+        backHandlerRegistry.push(backHandler)
+        onDispose {
+            backHandlerRegistry.remove(backHandler)
+            webViewRef?.let { wv ->
+                runCatching {
+                    wv.stopLoading()
+                    wv.webChromeClient = null
+                    wv.webViewClient = WebViewClient()
+                    wv.removeAllViews()
+                    wv.destroy()
+                }
+            }
+            webViewRef = null
+        }
+    }
 
     fun handlePotentialCallback(url: String?): Boolean {
         if (url.isNullOrBlank()) {

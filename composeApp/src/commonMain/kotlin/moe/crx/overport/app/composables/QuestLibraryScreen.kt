@@ -50,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -221,6 +222,15 @@ fun QuestLibraryScreen(
     }
 
     if (showTokenDialog) {
+        val backRegistry = moe.crx.overport.app.LocalOverlayBackHandlerRegistry.current
+        DisposableEffect(backRegistry) {
+            val handler: () -> Boolean = {
+                showTokenDialog = false
+                true
+            }
+            backRegistry.push(handler)
+            onDispose { backRegistry.remove(handler) }
+        }
         MetaTokenDialog(
             onDismiss = { showTokenDialog = false },
             onSubmit = { token ->
@@ -282,18 +292,9 @@ private fun MetaSignInLanding(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(strings.metaStepSignIn) },
-                    )
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(strings.metaStepDownload) },
-                    )
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(strings.metaStepPlay) },
-                    )
+                    LandingStepPill(strings.metaStepSignIn)
+                    LandingStepPill(strings.metaStepDownload)
+                    LandingStepPill(strings.metaStepPlay)
                 }
 
                 if (!authError.isNullOrBlank()) {
@@ -339,6 +340,25 @@ private fun MetaSignInLanding(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LandingStepPill(text: String) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        ),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }
 

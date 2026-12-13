@@ -11,6 +11,29 @@ data class PlatformPermissionSnapshot(
 
 val LocalPermissionSnapshot = compositionLocalOf { PlatformPermissionSnapshot() }
 
+class OverlayBackHandlerRegistry {
+    private val handlers = mutableListOf<() -> Boolean>()
+
+    fun push(handler: () -> Boolean) {
+        handlers.add(handler)
+    }
+
+    fun remove(handler: () -> Boolean) {
+        handlers.remove(handler)
+    }
+
+    fun dispatchBack(): Boolean {
+        for (index in handlers.lastIndex downTo 0) {
+            if (handlers[index].invoke()) {
+                return true
+            }
+        }
+        return false
+    }
+}
+
+val LocalOverlayBackHandlerRegistry = compositionLocalOf { OverlayBackHandlerRegistry() }
+
 sealed class ApkInstallResult {
     data object LaunchedInstaller : ApkInstallResult()
     data object NeedsInstallPermission : ApkInstallResult()

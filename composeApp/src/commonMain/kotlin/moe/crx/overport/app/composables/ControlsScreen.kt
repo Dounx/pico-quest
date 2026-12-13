@@ -1,5 +1,6 @@
 package moe.crx.overport.app.composables
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -42,12 +43,12 @@ import moe.crx.overport.app.input.picoSpatialInteractive
 fun ControlsScreen(
     platformBridge: PlatformAppBridge,
     onSelectInputMode: (PicoInputMode) -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val snapshot = LocalInputSnapshot.current
     val permissions = LocalPermissionSnapshot.current
     val canInstallPackages = permissions.canRequestPackageInstalls
     val strings = LocalAppStrings.current
-    val scrollState = rememberScrollState()
 
     Column(
         modifier = Modifier

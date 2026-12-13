@@ -1,6 +1,7 @@
 package moe.crx.overport.app.composables
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -69,10 +70,10 @@ fun SettingsScreen(
     foveationPreferences: FoveationPreferences,
     onUpdateFoveation: (FoveationPreferences) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
-    val scrollState = rememberScrollState()
 
     Column(
         modifier = Modifier

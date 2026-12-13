@@ -1,7 +1,7 @@
 package moe.crx.overport.app.composables
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
@@ -54,7 +55,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import moe.crx.overport.app.LocalOverlayBackHandlerRegistry
 import moe.crx.overport.app.LocalPermissionSnapshot
+import moe.crx.overport.app.OverlayBackHandlerRegistry
 import moe.crx.overport.app.PlatformPermissionSnapshot
 import moe.crx.overport.app.i18n.AppLanguageStore
 import moe.crx.overport.app.i18n.LocalAppLanguage
@@ -109,10 +112,12 @@ fun AppContent(
     }
 
     OverportTheme(darkTheme = true) {
+        val backHandlerRegistry = remember { OverlayBackHandlerRegistry() }
         CompositionLocalProvider(
             LocalPicoInputMode provides inputSnapshot.activeMode,
             LocalInputSnapshot provides inputSnapshot,
             LocalPermissionSnapshot provides permissionSnapshot,
+            LocalOverlayBackHandlerRegistry provides backHandlerRegistry,
             LocalAppLanguage provides currentLanguage,
             LocalAppStrings provides strings,
         ) {
@@ -122,6 +127,8 @@ fun AppContent(
             var isSearchFocused by remember { mutableStateOf(false) }
             val searchFocusRequester = remember { FocusRequester() }
             val libraryGridState = rememberLazyGridState()
+            val controlsScrollState = rememberScrollState()
+            val settingsScrollState = rememberScrollState()
             val tabsEnabled = !viewModel.working && !viewModel.isApkLoaded()
             val totalTabs = 4
 
@@ -163,6 +170,7 @@ fun AppContent(
                     }
                     PicoInputCommand.NavigateBack -> {
                         when {
+                            backHandlerRegistry.dispatchBack() -> Unit
                             updateViewModel.showUpdateDialog -> updateViewModel.dismissDialog()
                             libraryViewModel.activeSsoLogin != null -> libraryViewModel.cancelSsoLogin()
                             viewModel.isApkLoaded() && !viewModel.working -> scope.launch { viewModel.cancel() }
@@ -173,9 +181,11 @@ fun AppContent(
                         }
                     }
                     is PicoInputCommand.ScrollVertical -> {
-                        if (selectedTabIndex == 0) {
-                            scope.launch {
-                                libraryGridState.animateScrollBy(command.deltaPx)
+                        scope.launch {
+                            when (selectedTabIndex) {
+                                0 -> libraryGridState.scrollBy(command.deltaPx)
+                                2 -> controlsScrollState.scrollBy(command.deltaPx)
+                                3 -> settingsScrollState.scrollBy(command.deltaPx)
                             }
                         }
                     }
@@ -226,6 +236,7 @@ fun AppContent(
                 ControlsScreen(
                     platformBridge = libraryViewModel.platformBridge,
                     onSelectInputMode = onSelectInputMode,
+                    scrollState = controlsScrollState,
                 )
             }
 
@@ -247,6 +258,7 @@ fun AppContent(
                         currentLanguage = selected
                         languageStore.save(selected)
                     },
+                    scrollState = settingsScrollState,
                 )
             }
 
