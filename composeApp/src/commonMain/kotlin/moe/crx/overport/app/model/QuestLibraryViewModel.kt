@@ -113,6 +113,7 @@ class QuestLibraryViewModel(
     private val runtimeCheckoutMutex = Mutex()
     private val coverLoadSemaphore = Semaphore(4)
     private val inFlightCovers = mutableSetOf<String>()
+    private val resolvedPackages = mutableMapOf<String, String>()
     private val coverCacheDir = File(dataDirectory, "cover_cache")
     private var installedPackages by mutableStateOf<Set<String>>(emptySet())
     private var refreshLibraryJob: Job? = null
@@ -271,6 +272,7 @@ class QuestLibraryViewModel(
         appStates.clear()
         coverBitmaps.clear()
         inFlightCovers.clear()
+        resolvedPackages.clear()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { File(dataDirectory, "quest_downloads").deleteRecursively() }
             runCatching { File(dataDirectory, "quest_patched").deleteRecursively() }
@@ -301,7 +303,14 @@ class QuestLibraryViewModel(
                 if (accountSession !== session) {
                     return@launch
                 }
-                libraryApps = apps
+                libraryApps = apps.map { app ->
+                    if (app.packageName.isBlank()) {
+                        val knownPkg = resolvedPackages[app.appId]
+                        if (!knownPkg.isNullOrBlank()) app.copy(packageName = knownPkg) else app
+                    } else {
+                        app
+                    }
+                }
                 refreshInstalledStates()
             } catch (error: CancellationException) {
                 throw error
@@ -329,10 +338,16 @@ class QuestLibraryViewModel(
         val session = accountSession
         refreshInstalledJob?.cancel()
         refreshInstalledJob = viewModelScope.launch {
-            val uniquePackages = appsSnapshot
-                .map { it.packageName }
-                .filter { it.isNotBlank() }
-                .distinct()
+            val uniquePackages = buildList {
+                appsSnapshot.forEach { app ->
+                    val readyPkg = (appStates[app.appId] as? AppInstallState.ReadyToInstall)?.packageName
+                    val pkg = readyPkg?.ifBlank { null }
+                        ?: app.packageName.ifBlank { resolvedPackages[app.appId].orEmpty() }
+                    if (pkg.isNotBlank()) {
+                        add(pkg)
+                    }
+                }
+            }.distinct()
             val (detected, updateTimes, canInstallPackages) = withContext(Dispatchers.IO) {
                 val installedSet = mutableSetOf<String>()
                 val times = mutableMapOf<String, Long>()
@@ -356,9 +371,11 @@ class QuestLibraryViewModel(
             libraryApps.forEach { app ->
                 val current = appStates[app.appId]
                 if (current !is AppInstallState.Working) {
-                    val installed = app.packageName.isNotBlank() && detected.contains(app.packageName)
+                    val effectivePackage = (current as? AppInstallState.ReadyToInstall)?.packageName?.ifBlank { null }
+                        ?: app.packageName.ifBlank { resolvedPackages[app.appId].orEmpty() }
+                    val installed = effectivePackage.isNotBlank() && detected.contains(effectivePackage)
                     if (current is AppInstallState.ReadyToInstall) {
-                        val currentUpdateTime = updateTimes[app.packageName] ?: 0L
+                        val currentUpdateTime = updateTimes[effectivePackage] ?: 0L
                         val installCompleted = !current.needsPermission && installed && (
                             current.baselineUpdateTimeMillis == 0L ||
                                 currentUpdateTime > current.baselineUpdateTimeMillis
@@ -587,6 +604,18 @@ class QuestLibraryViewModel(
                 }
 
                 val effectivePackage = downloadedPackage.packageName.ifBlank { app.packageName }
+                if (effectivePackage.isNotBlank() && accountSession === session) {
+                    resolvedPackages[app.appId] = effectivePackage
+                    if (app.packageName.isBlank()) {
+                        libraryApps = libraryApps.map { entry ->
+                            if (entry.appId == app.appId && entry.packageName.isBlank()) {
+                                entry.copy(packageName = effectivePackage)
+                            } else {
+                                entry
+                            }
+                        }
+                    }
+                }
                 triggerInstall(app.appId, patchedApk, extraObbFiles, effectivePackage, session)
             } catch (error: CancellationException) {
                 if (accountSession === session && appStates[app.appId] is AppInstallState.Working) {
@@ -643,7 +672,8 @@ class QuestLibraryViewModel(
     }
 
     fun launchApp(app: QuestLibraryApp): Boolean {
-        val launched = platformBridge.launchInstalledPackage(app.packageName)
+        val effectivePackage = app.packageName.ifBlank { resolvedPackages[app.appId].orEmpty() }
+        val launched = platformBridge.launchInstalledPackage(effectivePackage)
         if (!launched) {
             statusBanner = LibraryBannerMessage.LaunchFailed(app.displayName)
         }
