@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import moe.crx.overport.app.composables.AppContent
 import moe.crx.overport.app.model.MainViewModel
@@ -34,10 +35,14 @@ class MainActivity : ComponentActivity() {
 
     private val externalAuthCallbackFlow = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val resumeSignalFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private val permissionSnapshotFlow = MutableStateFlow(PlatformPermissionSnapshot())
     private lateinit var inputTracker: AndroidInputTracker
+    private lateinit var platformBridge: AndroidPlatformAppBridge
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        platformBridge = AndroidPlatformAppBridge(applicationContext)
+        refreshPermissions()
         inputTracker = AndroidInputTracker(applicationContext)
         inputTracker.start()
         setTheme(R.style.Theme_Overport)
@@ -47,6 +52,12 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
         setContent {
             ActivityContent(this)
+        }
+    }
+
+    private fun refreshPermissions() {
+        if (::platformBridge.isInitialized) {
+            permissionSnapshotFlow.value = platformBridge.currentPermissionSnapshot()
         }
     }
 
@@ -67,6 +78,7 @@ class MainActivity : ComponentActivity() {
         if (::inputTracker.isInitialized) {
             inputTracker.refreshConnectedDevices()
         }
+        refreshPermissions()
         resumeSignalFlow.tryEmit(Unit)
     }
 
@@ -103,23 +115,27 @@ class MainActivity : ComponentActivity() {
     private fun ActivityContent(activity: MainActivity) {
         val requestEyeTrackingLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
-        ) { }
-        val platformBridge = remember {
-            AndroidPlatformAppBridge(
-                context = activity.applicationContext,
-                onRequestEyeTrackingPermission = {
-                    requestEyeTrackingLauncher.launch(AndroidPlatformAppBridge.PICO_EYE_TRACKING_PERMISSION)
-                },
-            )
+        ) {
+            refreshPermissions()
         }
+        val bridge = activity.platformBridge
         val viewModel: MainViewModel = viewModel { MainViewModel(activity.filesDir, BitmapIconResizer) }
         val libraryViewModel: QuestLibraryViewModel = viewModel {
-            QuestLibraryViewModel(activity.filesDir, platformBridge)
+            QuestLibraryViewModel(activity.filesDir, bridge)
         }
         val inputSnapshot by inputTracker.snapshot.collectAsState()
+        val permissionSnapshot by permissionSnapshotFlow.collectAsState()
         val openFlow = remember { MutableSharedFlow<Pair<String, InputStream>?>() }
         val saveFlow = remember { MutableSharedFlow<OutputStream?>() }
         val scope = rememberCoroutineScope()
+
+        LaunchedEffect(bridge) {
+            bridge.eyeTrackingPermissionRequests.collect {
+                runCatching {
+                    requestEyeTrackingLauncher.launch(AndroidPlatformAppBridge.PICO_EYE_TRACKING_PERMISSION)
+                }
+            }
+        }
 
         LaunchedEffect(Unit) {
             externalAuthCallbackFlow.collect { uri ->
@@ -179,6 +195,7 @@ class MainActivity : ComponentActivity() {
             openFlow = openFlow,
             saveFlow = saveFlow,
             inputSnapshot = inputSnapshot,
+            permissionSnapshot = permissionSnapshot,
             inputCommands = inputTracker.commands,
             onSelectInputMode = { mode -> inputTracker.selectMode(mode) },
         )

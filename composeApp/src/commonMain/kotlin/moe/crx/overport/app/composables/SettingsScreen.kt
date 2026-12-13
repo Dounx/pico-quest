@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.LocalPermissionSnapshot
 import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.app.i18n.AppLanguage
 import moe.crx.overport.app.i18n.LocalAppLanguage
@@ -211,7 +212,7 @@ private fun FoveatedRenderingSectionCard(
 ) {
     val strings = LocalAppStrings.current
     val foveationEnabled = preferences.mode != FoveatedRenderingMode.DISABLED
-    val eyeTrackingGranted = platformBridge.isEyeTrackingPermissionGranted()
+    val eyeTrackingGranted = LocalPermissionSnapshot.current.eyeTrackingPermissionGranted
 
     Card(
         shape = RoundedCornerShape(22.dp),

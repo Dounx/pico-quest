@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.LocalPermissionSnapshot
 import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.LocalInputSnapshot
@@ -43,6 +44,8 @@ fun ControlsScreen(
     onSelectInputMode: (PicoInputMode) -> Unit,
 ) {
     val snapshot = LocalInputSnapshot.current
+    val permissions = LocalPermissionSnapshot.current
+    val canInstallPackages = permissions.canRequestPackageInstalls
     val strings = LocalAppStrings.current
     val scrollState = rememberScrollState()
 
@@ -71,9 +74,9 @@ fun ControlsScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Icon(
-                    imageVector = if (platformBridge.canRequestPackageInstalls()) Icons.Default.CheckCircle else Icons.Default.Security,
+                    imageVector = if (canInstallPackages) Icons.Default.CheckCircle else Icons.Default.Security,
                     contentDescription = null,
-                    tint = if (platformBridge.canRequestPackageInstalls()) {
+                    tint = if (canInstallPackages) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.tertiary
@@ -88,7 +91,7 @@ fun ControlsScreen(
                     Text(
                         text = if (!platformBridge.supportsDirectApkInstall) {
                             strings.controlsDesktopExportHint
-                        } else if (platformBridge.canRequestPackageInstalls()) {
+                        } else if (canInstallPackages) {
                             strings.controlsInstallReady
                         } else {
                             strings.controlsInstallNeedPermission
@@ -97,7 +100,7 @@ fun ControlsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (platformBridge.supportsDirectApkInstall && !platformBridge.canRequestPackageInstalls()) {
+                if (platformBridge.supportsDirectApkInstall && !canInstallPackages) {
                     Button(
                         modifier = Modifier.height(52.dp),
                         onClick = { platformBridge.openUnknownSourcesSettings() },

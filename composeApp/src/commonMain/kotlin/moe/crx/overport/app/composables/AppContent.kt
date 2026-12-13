@@ -54,6 +54,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import moe.crx.overport.app.LocalPermissionSnapshot
+import moe.crx.overport.app.PlatformPermissionSnapshot
 import moe.crx.overport.app.i18n.AppLanguageStore
 import moe.crx.overport.app.i18n.LocalAppLanguage
 import moe.crx.overport.app.i18n.LocalAppStrings
@@ -86,6 +88,10 @@ fun AppContent(
     openFlow: MutableSharedFlow<Pair<String, InputStream>?>,
     saveFlow: MutableSharedFlow<OutputStream?>,
     inputSnapshot: InputDeviceSnapshot = InputDeviceSnapshot(),
+    permissionSnapshot: PlatformPermissionSnapshot = PlatformPermissionSnapshot(
+        canRequestPackageInstalls = libraryViewModel.platformBridge.canRequestPackageInstalls(),
+        eyeTrackingPermissionGranted = libraryViewModel.platformBridge.isEyeTrackingPermissionGranted(),
+    ),
     inputCommands: Flow<PicoInputCommand> = emptyFlow(),
     onSelectInputMode: (PicoInputMode) -> Unit = {},
 ) {
@@ -106,6 +112,7 @@ fun AppContent(
         CompositionLocalProvider(
             LocalPicoInputMode provides inputSnapshot.activeMode,
             LocalInputSnapshot provides inputSnapshot,
+            LocalPermissionSnapshot provides permissionSnapshot,
             LocalAppLanguage provides currentLanguage,
             LocalAppStrings provides strings,
         ) {

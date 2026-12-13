@@ -1,7 +1,15 @@
 package moe.crx.overport.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import java.io.File
+
+data class PlatformPermissionSnapshot(
+    val canRequestPackageInstalls: Boolean = false,
+    val eyeTrackingPermissionGranted: Boolean = false,
+)
+
+val LocalPermissionSnapshot = compositionLocalOf { PlatformPermissionSnapshot() }
 
 sealed class ApkInstallResult {
     data object LaunchedInstaller : ApkInstallResult()

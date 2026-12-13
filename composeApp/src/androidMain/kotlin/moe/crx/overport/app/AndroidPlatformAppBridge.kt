@@ -8,15 +8,20 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.io.File
 
 class AndroidPlatformAppBridge(
     private val context: Context,
-    private val onRequestEyeTrackingPermission: () -> Unit = {},
 ) : PlatformAppBridge {
     companion object {
         const val PICO_EYE_TRACKING_PERMISSION = "com.picovr.permission.EYE_TRACKING"
     }
+
+    private val _eyeTrackingPermissionRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
+    val eyeTrackingPermissionRequests: SharedFlow<Unit> = _eyeTrackingPermissionRequests.asSharedFlow()
     override val isPicoSpacePro: Boolean
         get() {
             val brand = Build.BRAND.lowercase()
@@ -92,9 +97,14 @@ class AndroidPlatformAppBridge(
     }
 
     override fun requestEyeTrackingPermission() {
-        runCatching {
-            onRequestEyeTrackingPermission()
-        }
+        _eyeTrackingPermissionRequests.tryEmit(Unit)
+    }
+
+    fun currentPermissionSnapshot(): PlatformPermissionSnapshot {
+        return PlatformPermissionSnapshot(
+            canRequestPackageInstalls = canRequestPackageInstalls(),
+            eyeTrackingPermissionGranted = isEyeTrackingPermissionGranted(),
+        )
     }
 
     override fun stageObbFiles(obbFiles: List<File>, packageName: String): String? {
