@@ -79,6 +79,16 @@ data class OverportConfig(
     var picoSpacePro: Int = 0,
     @SerialName("input_profile")
     var inputProfile: String = "",
+    @SerialName("foveation_mode")
+    var foveationMode: String = "",
+    @SerialName("foveation_level")
+    var foveationLevel: Int = 0,
+    @SerialName("foveation_dynamic")
+    var foveationDynamic: Int = 0,
+    @SerialName("foveation_eye_tracked")
+    var foveationEyeTracked: Int = 0,
+    @SerialName("foveation_subsampled")
+    var foveationSubsampled: Int = 0,
     @SerialName("database")
     var database: List<OverportConfigApplication> = listOf(),
     @SerialName("patched")

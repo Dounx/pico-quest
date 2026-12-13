@@ -13,12 +13,14 @@ import kotlinx.coroutines.withContext
 import moe.crx.overport.app.ApkInstallResult
 import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.app.decodeBitmap
+import moe.crx.overport.foveation.FoveationPreferencesStore
 import moe.crx.overport.meta.MetaAccountSession
 import moe.crx.overport.meta.MetaAuthClient
 import moe.crx.overport.meta.MetaLoginSessionStart
 import moe.crx.overport.meta.MetaSessionStore
 import moe.crx.overport.meta.MetaStoreClient
 import moe.crx.overport.meta.QuestLibraryApp
+import moe.crx.overport.patches.PATCH_FOVEATED_RENDERING
 import moe.crx.overport.patching.PatchStore
 import moe.crx.overport.patching.PatcherContext
 import moe.crx.overport.utils.HttpUtil
@@ -324,8 +326,13 @@ class QuestLibraryViewModel(
                         context.prepare(input)
                     }
 
+                    val foveationPrefs = FoveationPreferencesStore(dataDirectory).load()
                     val recommended = PatchStore.recommended().associate { patch ->
-                        patch.name to emptyList<String>()
+                        if (patch == PATCH_FOVEATED_RENDERING) {
+                            patch.name to foveationPrefs.toPatchArgs()
+                        } else {
+                            patch.name to emptyList()
+                        }
                     }
                     val totalPatches = recommended.size.coerceAtLeast(1)
                     context.patch(recommended) { index, patch ->

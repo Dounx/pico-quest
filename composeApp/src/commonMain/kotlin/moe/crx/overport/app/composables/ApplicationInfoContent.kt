@@ -16,6 +16,10 @@ import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.util.PatchLocalizer.localizedPatch
+import moe.crx.overport.foveation.FoveatedRenderingMode
+import moe.crx.overport.foveation.FoveationLevel
+import moe.crx.overport.foveation.FoveationPreferences
+import moe.crx.overport.patches.PATCH_FOVEATED_RENDERING
 import moe.crx.overport.patches.PATCH_REPLACE_ICON_LABEL
 import moe.crx.overport.patching.Patch
 import moe.crx.overport.patching.PatchStore
@@ -29,6 +33,7 @@ fun ApplicationInfoContent(
     applicationPackage: String,
     applicationVersion: String,
     applicationIcon: ImageBitmap? = null,
+    defaultFoveation: FoveationPreferences = FoveationPreferences(),
     onCancel: () -> Unit = {},
     onConfirm: (Map<String, List<String>>) -> Unit = {}
 ) {
@@ -41,6 +46,16 @@ fun ApplicationInfoContent(
 
     var patchIconArgument by remember(applicationPackage) {
         mutableStateOf("icon")
+    }
+
+    var foveationConfig by remember(applicationPackage, defaultFoveation) {
+        mutableStateOf(
+            if (defaultFoveation.mode == FoveatedRenderingMode.DISABLED) {
+                defaultFoveation.copy(mode = FoveatedRenderingMode.EYE_TRACKED)
+            } else {
+                defaultFoveation
+            }
+        )
     }
 
     fun togglePatch(patch: Patch) {
@@ -140,6 +155,56 @@ fun ApplicationInfoContent(
                             )
                         }
                     }
+                    if (PATCH_FOVEATED_RENDERING == it) {
+                        FadeVisibility(enabledPatches.containsKey(it.name)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 28.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = foveationConfig.mode == FoveatedRenderingMode.EYE_TRACKED,
+                                        onClick = {
+                                            foveationConfig = foveationConfig.copy(mode = FoveatedRenderingMode.EYE_TRACKED)
+                                        },
+                                        label = { Text(strings.foveationModeEyeTracked) },
+                                    )
+                                    FilterChip(
+                                        selected = foveationConfig.mode == FoveatedRenderingMode.FIXED,
+                                        onClick = {
+                                            foveationConfig = foveationConfig.copy(mode = FoveatedRenderingMode.FIXED)
+                                        },
+                                        label = { Text(strings.foveationModeFixed) },
+                                    )
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FoveationLevel.entries.forEach { level ->
+                                        val label = when (level) {
+                                            FoveationLevel.LOW -> strings.foveationLevelLow
+                                            FoveationLevel.MEDIUM -> strings.foveationLevelMedium
+                                            FoveationLevel.HIGH -> strings.foveationLevelHigh
+                                            FoveationLevel.TOP_HIGH -> strings.foveationLevelTopHigh
+                                        }
+                                        FilterChip(
+                                            selected = foveationConfig.level == level,
+                                            onClick = {
+                                                foveationConfig = foveationConfig.copy(level = level)
+                                            },
+                                            label = { Text(label) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -160,6 +225,9 @@ fun ApplicationInfoContent(
                 onClick = {
                     if (enabledPatches.containsKey(PATCH_REPLACE_ICON_LABEL.name)) {
                         enabledPatches[PATCH_REPLACE_ICON_LABEL.name] = listOf(patchIconArgument)
+                    }
+                    if (enabledPatches.containsKey(PATCH_FOVEATED_RENDERING.name)) {
+                        enabledPatches[PATCH_FOVEATED_RENDERING.name] = foveationConfig.toPatchArgs()
                     }
                     onConfirm(enabledPatches)
                 }

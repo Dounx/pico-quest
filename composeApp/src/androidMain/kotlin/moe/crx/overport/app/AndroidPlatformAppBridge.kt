@@ -8,13 +8,20 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import moe.crx.overport.feedback.DeviceDiagnostics
 import moe.crx.overport.versions.VersionManager
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-class AndroidPlatformAppBridge(private val context: Context) : PlatformAppBridge {
+class AndroidPlatformAppBridge(
+    private val context: Context,
+    private val onRequestEyeTrackingPermission: () -> Unit = {},
+) : PlatformAppBridge {
+    companion object {
+        const val PICO_EYE_TRACKING_PERMISSION = "com.picovr.permission.EYE_TRACKING"
+    }
     override val isPicoSpacePro: Boolean
         get() {
             val brand = Build.BRAND.lowercase()
@@ -79,6 +86,19 @@ class AndroidPlatformAppBridge(private val context: Context) : PlatformAppBridge
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching {
             context.startActivity(intent)
+        }
+    }
+
+    override fun isEyeTrackingPermissionGranted(): Boolean {
+        return runCatching {
+            ContextCompat.checkSelfPermission(context, PICO_EYE_TRACKING_PERMISSION) ==
+                PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+    }
+
+    override fun requestEyeTrackingPermission() {
+        runCatching {
+            onRequestEyeTrackingPermission()
         }
     }
 

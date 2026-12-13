@@ -101,7 +101,17 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("Recycle")
     @Composable
     private fun ActivityContent(activity: MainActivity) {
-        val platformBridge = remember { AndroidPlatformAppBridge(activity.applicationContext) }
+        val requestEyeTrackingLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { }
+        val platformBridge = remember {
+            AndroidPlatformAppBridge(
+                context = activity.applicationContext,
+                onRequestEyeTrackingPermission = {
+                    requestEyeTrackingLauncher.launch(AndroidPlatformAppBridge.PICO_EYE_TRACKING_PERMISSION)
+                },
+            )
+        }
         val viewModel: MainViewModel = viewModel { MainViewModel(activity.filesDir, BitmapIconResizer) }
         val libraryViewModel: QuestLibraryViewModel = viewModel {
             QuestLibraryViewModel(activity.filesDir, platformBridge)

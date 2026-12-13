@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import moe.crx.overport.app.model.MainViewModel
+import moe.crx.overport.foveation.FoveationPreferences
 import moe.crx.overport.utils.CantCheckoutException
 import org.jetbrains.compose.resources.getString
 import overportapp.composeapp.generated.resources.*
@@ -25,6 +26,7 @@ fun PatcherScreen(
     saveFile: (String) -> Unit,
     openFlow: MutableSharedFlow<Pair<String, InputStream>?>,
     saveFlow: MutableSharedFlow<OutputStream?>,
+    foveationPreferences: FoveationPreferences = FoveationPreferences(),
     onReportPatchIssue: (appName: String, packageName: String, version: String, errorDetail: String) -> Unit = { _, _, _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
@@ -72,6 +74,7 @@ fun PatcherScreen(
             viewModel.currentAppPackage() ?: "",
             viewModel.currentAppVersion() ?: "",
             viewModel.currentAppIcon(),
+            defaultFoveation = foveationPreferences,
             onCancel = {
                 scope.launch {
                     viewModel.cancel()

@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission"/>
     <uses-permission android:name="com.picovr.permission.SPATIAL_DATA"/>
+    <uses-permission android:name="com.picovr.permission.EYE_TRACKING"/>
+    <uses-feature android:name="android.hardware.xr.input.eye_tracking" android:required="false"/>
 
     <application
             android:allowBackup="true"
@@ -56,6 +58,8 @@
         <meta-data android:name="icon.sdf.list" android:resource="@array/icon_sdf_list"/>
         <meta-data android:name="isPUI" android:value="1"/>
         <meta-data android:name="pvr.vrshell.mode" android:value="1"/>
+        <meta-data android:name="picovr.software.eye_tracking" android:value="1"/>
+        <meta-data android:name="enable_etfr" android:value="1"/>
     </application>
 
 </manifest>

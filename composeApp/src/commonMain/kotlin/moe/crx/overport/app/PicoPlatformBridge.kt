@@ -21,6 +21,8 @@ interface PlatformAppBridge {
     fun installPatchedApk(apkFile: File, obbFiles: List<File>, packageName: String): ApkInstallResult
     fun canRequestPackageInstalls(): Boolean
     fun openUnknownSourcesSettings()
+    fun isEyeTrackingPermissionGranted(): Boolean
+    fun requestEyeTrackingPermission()
     fun openExternalUrl(url: String)
     fun collectDeviceDiagnostics(activeInputMode: String): DeviceDiagnostics
     fun collectRecentLogExcerpt(packageName: String): String

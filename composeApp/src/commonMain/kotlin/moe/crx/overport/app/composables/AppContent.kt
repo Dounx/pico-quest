@@ -70,6 +70,7 @@ import moe.crx.overport.app.model.FeedbackViewModel
 import moe.crx.overport.app.model.MainViewModel
 import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.feedback.FeedbackIssueCategory
+import moe.crx.overport.foveation.FoveationPreferencesStore
 import moe.crx.overport.app.theme.OverportTheme
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
@@ -94,6 +95,8 @@ fun AppContent(
     val languageStore = remember(viewModel.dataDirectory) { AppLanguageStore(viewModel.dataDirectory) }
     var currentLanguage by remember { mutableStateOf(languageStore.load()) }
     val strings = remember(currentLanguage) { stringsFor(currentLanguage) }
+    val foveationStore = remember(viewModel.dataDirectory) { FoveationPreferencesStore(viewModel.dataDirectory) }
+    var foveationPreferences by remember { mutableStateOf(foveationStore.load()) }
     val updateViewModel: AppUpdateViewModel = viewModel {
         AppUpdateViewModel(viewModel.dataDirectory, libraryViewModel.platformBridge)
     }
@@ -227,6 +230,7 @@ fun AppContent(
                     saveFile = saveFile,
                     openFlow = openFlow,
                     saveFlow = saveFlow,
+                    foveationPreferences = foveationPreferences,
                     onReportPatchIssue = { appName, packageName, version, errorDetail ->
                         feedbackViewModel.openFeedbackForApp(
                             appName = appName,
@@ -260,6 +264,11 @@ fun AppContent(
                     metaAccountDisplayName = libraryViewModel.accountSession?.displayName,
                     updateViewModel = updateViewModel,
                     feedbackViewModel = feedbackViewModel,
+                    foveationPreferences = foveationPreferences,
+                    onUpdateFoveation = { updated ->
+                        foveationPreferences = updated
+                        foveationStore.save(updated)
+                    },
                     onSelectLanguage = { selected ->
                         currentLanguage = selected
                         languageStore.save(selected)

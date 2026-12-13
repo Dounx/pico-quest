@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
@@ -25,16 +26,19 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,6 +57,9 @@ import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.model.AppUpdateState
 import moe.crx.overport.app.model.AppUpdateViewModel
 import moe.crx.overport.app.model.FeedbackViewModel
+import moe.crx.overport.foveation.FoveatedRenderingMode
+import moe.crx.overport.foveation.FoveationLevel
+import moe.crx.overport.foveation.FoveationPreferences
 import moe.crx.overport.versions.VersionManager
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
@@ -64,6 +71,8 @@ fun SettingsScreen(
     metaAccountDisplayName: String?,
     updateViewModel: AppUpdateViewModel,
     feedbackViewModel: FeedbackViewModel,
+    foveationPreferences: FoveationPreferences,
+    onUpdateFoveation: (FoveationPreferences) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -138,6 +147,12 @@ fun SettingsScreen(
             }
         }
 
+        FoveatedRenderingSectionCard(
+            platformBridge = platformBridge,
+            preferences = foveationPreferences,
+            onUpdatePreferences = onUpdateFoveation,
+        )
+
         AppUpdateSectionCard(
             updateViewModel = updateViewModel,
             supportsDirectInstall = platformBridge.supportsDirectApkInstall,
@@ -191,6 +206,236 @@ fun SettingsScreen(
                     label = strings.settingsAccountLabel,
                     value = metaAccountDisplayName ?: strings.settingsNotSignedIn,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoveatedRenderingSectionCard(
+    platformBridge: PlatformAppBridge,
+    preferences: FoveationPreferences,
+    onUpdatePreferences: (FoveationPreferences) -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val foveationEnabled = preferences.mode != FoveatedRenderingMode.DISABLED
+    val eyeTrackingGranted = platformBridge.isEyeTrackingPermissionGranted()
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CenterFocusStrong,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.foveationSectionTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = strings.foveationSectionSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Text(
+                text = strings.foveationModeLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val modes = listOf(
+                    Triple(
+                        FoveatedRenderingMode.EYE_TRACKED,
+                        strings.foveationModeEyeTracked,
+                        strings.foveationModeEyeTrackedDesc,
+                    ),
+                    Triple(
+                        FoveatedRenderingMode.FIXED,
+                        strings.foveationModeFixed,
+                        strings.foveationModeFixedDesc,
+                    ),
+                    Triple(
+                        FoveatedRenderingMode.DISABLED,
+                        strings.foveationModeDisabled,
+                        strings.foveationModeDisabledDesc,
+                    ),
+                )
+                modes.forEach { (mode, title, desc) ->
+                    val selected = preferences.mode == mode
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            }
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .picoSpatialInteractive(
+                                shape = RoundedCornerShape(16.dp),
+                                onClick = { onUpdatePreferences(preferences.copy(mode = mode)) },
+                            ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = strings.settingsLanguageActive,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (foveationEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.foveationLevelLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FoveationLevel.entries.forEach { level ->
+                            val label = when (level) {
+                                FoveationLevel.LOW -> strings.foveationLevelLow
+                                FoveationLevel.MEDIUM -> strings.foveationLevelMedium
+                                FoveationLevel.HIGH -> strings.foveationLevelHigh
+                                FoveationLevel.TOP_HIGH -> strings.foveationLevelTopHigh
+                            }
+                            FilterChip(
+                                selected = preferences.level == level,
+                                onClick = { onUpdatePreferences(preferences.copy(level = level)) },
+                                label = { Text(label) },
+                                modifier = Modifier.height(44.dp),
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                UpdateToggleRow(
+                    title = strings.foveationDynamicLabel,
+                    subtitle = strings.foveationDynamicDesc,
+                    checked = preferences.dynamicFoveation,
+                    onCheckedChange = { onUpdatePreferences(preferences.copy(dynamicFoveation = it)) },
+                )
+
+                UpdateToggleRow(
+                    title = strings.foveationSubsampledLabel,
+                    subtitle = strings.foveationSubsampledDesc,
+                    checked = preferences.subsampledLayout,
+                    onCheckedChange = { onUpdatePreferences(preferences.copy(subsampledLayout = it)) },
+                )
+
+                if (preferences.mode == FoveatedRenderingMode.EYE_TRACKED && platformBridge.supportsDirectApkInstall) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Visibility,
+                                contentDescription = null,
+                                tint = if (eyeTrackingGranted) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.tertiary
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = if (eyeTrackingGranted) {
+                                    strings.foveationEyePermissionGranted
+                                } else {
+                                    strings.foveationEyePermissionNeeded
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!eyeTrackingGranted) {
+                                OutlinedButton(
+                                    modifier = Modifier.height(42.dp),
+                                    onClick = { platformBridge.requestEyeTrackingPermission() },
+                                ) {
+                                    Text(strings.foveationGrantEyePermission)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

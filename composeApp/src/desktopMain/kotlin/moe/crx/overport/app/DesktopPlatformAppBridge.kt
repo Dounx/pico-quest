@@ -26,6 +26,11 @@ class DesktopPlatformAppBridge : PlatformAppBridge {
     override fun openUnknownSourcesSettings() {
     }
 
+    override fun isEyeTrackingPermissionGranted(): Boolean = false
+
+    override fun requestEyeTrackingPermission() {
+    }
+
     override fun openExternalUrl(url: String) {
         runCatching {
             if (Desktop.isDesktopSupported()) {
