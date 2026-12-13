@@ -1,7 +1,6 @@
 package moe.crx.overport.app
 
 import androidx.compose.runtime.Composable
-import moe.crx.overport.feedback.DeviceDiagnostics
 import java.io.File
 
 sealed class ApkInstallResult {
@@ -24,9 +23,6 @@ interface PlatformAppBridge {
     fun isEyeTrackingPermissionGranted(): Boolean
     fun requestEyeTrackingPermission()
     fun openExternalUrl(url: String)
-    fun collectDeviceDiagnostics(activeInputMode: String): DeviceDiagnostics
-    fun collectRecentLogExcerpt(packageName: String): String
-    fun copyToClipboard(label: String, text: String): Boolean
 }
 
 @Composable

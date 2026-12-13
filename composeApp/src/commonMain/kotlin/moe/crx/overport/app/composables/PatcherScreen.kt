@@ -27,7 +27,6 @@ fun PatcherScreen(
     openFlow: MutableSharedFlow<Pair<String, InputStream>?>,
     saveFlow: MutableSharedFlow<OutputStream?>,
     foveationPreferences: FoveationPreferences = FoveationPreferences(),
-    onReportPatchIssue: (appName: String, packageName: String, version: String, errorDetail: String) -> Unit = { _, _, _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     var inputFile by rememberSaveable { mutableStateOf<Pair<String, InputStream>?>(null) }
@@ -118,21 +117,9 @@ fun PatcherScreen(
     }
 
     errorMessage?.let {
-        val currentError = it
-        ErrorDialog(
-            title = currentError.first,
-            message = currentError.second,
-            onReportIssue = {
-                val failedName = viewModel.currentAppName() ?: ""
-                val failedPkg = viewModel.currentAppPackage() ?: ""
-                val failedVersion = viewModel.currentAppVersion() ?: ""
-                errorMessage = null
-                onReportPatchIssue(failedName, failedPkg, failedVersion, currentError.second)
-            },
-            onDismiss = {
-                errorMessage = null
-            },
-        )
+        ErrorDialog(it.first, it.second) {
+            errorMessage = null
+        }
     }
 
     FadeVisibility(viewModel.currentProgressFloat != null && !isPatcherVisible) {
