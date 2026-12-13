@@ -9,6 +9,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -90,5 +94,45 @@ class VersionManagerTest {
 
         assertNull(manager.checkout("2.0.0"))
         assertFalse(tempDir.resolve("libraries/2.0.0").exists())
+        val stagingLeftovers = tempDir.resolve("libraries").listFiles()?.filter { it.name.startsWith(".staging-") }.orEmpty()
+        assertTrue(stagingLeftovers.isEmpty())
+    }
+
+    @Test
+    fun concurrentCheckoutsAcrossInstancesSynchronizeAndExtractAtomically(@TempDir tempDir: File) {
+        val indexJson = """
+            {"releases":[{"version":"2.1.0","download_url":"https://example.invalid/good.zip"}]}
+        """.trimIndent().toByteArray()
+        val goodZip = buildZip(mapOf("arm64-v8a/liboverport.so" to "ok-binary".toByteArray()))
+        val archiveDownloads = AtomicInteger(0)
+        val startGate = CountDownLatch(1)
+
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val futures = (1..2).map {
+                executor.submit<String?> {
+                    val manager = VersionManager(tempDir) { url, _ ->
+                        if (url.endsWith("index")) {
+                            indexJson
+                        } else {
+                            archiveDownloads.incrementAndGet()
+                            Thread.sleep(50)
+                            goodZip
+                        }
+                    }
+                    startGate.await(5, TimeUnit.SECONDS)
+                    manager.checkout("2.1.0")
+                }
+            }
+            startGate.countDown()
+            val results = futures.map { it.get(10, TimeUnit.SECONDS) }
+            assertEquals(listOf("2.1.0", "2.1.0"), results)
+            assertEquals(1, archiveDownloads.get())
+            assertEquals("ok-binary", tempDir.resolve("libraries/2.1.0/arm64-v8a/liboverport.so").readText())
+            val stagingLeftovers = tempDir.resolve("libraries").listFiles()?.filter { it.name.startsWith(".staging-") }.orEmpty()
+            assertTrue(stagingLeftovers.isEmpty())
+        } finally {
+            executor.shutdownNow()
+        }
     }
 }

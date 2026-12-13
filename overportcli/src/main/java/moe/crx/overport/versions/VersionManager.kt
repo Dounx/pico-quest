@@ -5,6 +5,10 @@ import moe.crx.overport.update.SemanticVersionComparator
 import moe.crx.overport.utils.HttpUtil
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
 
 class VersionManager(
@@ -17,6 +21,12 @@ class VersionManager(
         const val VERSION = "1.3.0"
         private const val INDEX_TIMEOUT_MS = 10_000
         private const val ARCHIVE_TIMEOUT_MS = 30_000
+        private val workspaceLocks = ConcurrentHashMap<String, Any>()
+
+        private fun lockFor(workingDirectory: File): Any {
+            val key = runCatching { workingDirectory.canonicalPath }.getOrElse { workingDirectory.absolutePath }
+            return workspaceLocks.computeIfAbsent(key) { Any() }
+        }
 
         internal val RELEASE_DESCENDING_COMPARATOR: Comparator<OverportRelease> =
             Comparator { left, right ->
@@ -64,30 +74,40 @@ class VersionManager(
         }
     }
 
-    private fun appendInstalled(version: OverportRelease) {
+    private fun writeInstalledAtomically(releases: List<OverportRelease>) {
         workingDirectory.mkdirs()
         val file = File(workingDirectory, "installed.json")
-
-        val installed = (installed() + version).distinctBy { it.version }
-        val text = json.encodeToString(ReleasesIndex(installed))
-
-        file.writeText(text)
+        val tmpFile = File(workingDirectory, "installed.json.${UUID.randomUUID()}.tmp")
+        val text = json.encodeToString(ReleasesIndex(releases))
+        try {
+            tmpFile.writeText(text)
+            try {
+                Files.move(tmpFile.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: Throwable) {
+                Files.move(tmpFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (error: Throwable) {
+            tmpFile.delete()
+            throw error
+        }
     }
 
-    fun uninstall(version: String) {
-        val file = File(workingDirectory, "installed.json")
+    private fun appendInstalled(version: OverportRelease) {
+        val installed = (installed() + version).distinctBy { it.version }
+        writeInstalledAtomically(installed)
+    }
 
+    fun uninstall(version: String) = synchronized(lockFor(workingDirectory)) {
         val installed = installed()
         val selected = versionSelector(version, installed, true) ?: return
         val processed = installed.filter { it.version != selected.version }
-        val text = json.encodeToString(ReleasesIndex(processed))
 
         val librariesDir = workingDirectory.resolve("libraries/${selected.version}")
         if (librariesDir.isDirectory) {
             librariesDir.deleteRecursively()
         }
 
-        file.writeText(text)
+        writeInstalledAtomically(processed)
     }
 
     private fun versionSelector(
@@ -116,38 +136,48 @@ class VersionManager(
 
     fun checkout(version: String): String? {
         val availableEntry = versionSelector(version, available(), false)
-        val installedEntry = availableEntry ?: versionSelector(version, installed(), false)
 
-        if (installedEntry != null) {
-            val librariesDir = workingDirectory.resolve("libraries/${installedEntry.version}")
-            if (librariesDir.isDirectory) {
-                appendInstalled(installedEntry)
-                return installedEntry.version
+        return synchronized(lockFor(workingDirectory)) {
+            val installedEntry = availableEntry ?: versionSelector(version, installed(), false)
+
+            if (installedEntry != null) {
+                val librariesDir = workingDirectory.resolve("libraries/${installedEntry.version}")
+                if (librariesDir.isDirectory) {
+                    appendInstalled(installedEntry)
+                    return@synchronized installedEntry.version
+                }
             }
+
+            val entry = availableEntry ?: return@synchronized null
+            val downloadUrl = entry.downloadUrl ?: return@synchronized null
+            val librariesRoot = workingDirectory.resolve("libraries").apply { mkdirs() }
+            val librariesDir = File(librariesRoot, entry.version)
+            val stagingDir = File(librariesRoot, ".staging-${entry.version}-${UUID.randomUUID()}")
+
+            val downloadedArchive = runCatching {
+                downloader(downloadUrl, ARCHIVE_TIMEOUT_MS)
+            }.getOrNull() ?: return@synchronized null
+
+            val staged = runCatching {
+                extractZipSafely(downloadedArchive, stagingDir)
+                if (librariesDir.exists()) {
+                    librariesDir.deleteRecursively()
+                }
+                try {
+                    Files.move(stagingDir.toPath(), librariesDir.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: Throwable) {
+                    Files.move(stagingDir.toPath(), librariesDir.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            }
+            if (staged.isFailure) {
+                stagingDir.deleteRecursively()
+                librariesDir.deleteRecursively()
+                return@synchronized null
+            }
+
+            appendInstalled(entry)
+            entry.version
         }
-
-        val entry = availableEntry ?: return null
-        val downloadUrl = entry.downloadUrl ?: return null
-        val librariesDir = workingDirectory.resolve("libraries/${entry.version}")
-
-        val downloadedArchive = runCatching {
-            downloader(downloadUrl, ARCHIVE_TIMEOUT_MS)
-        }.getOrElse {
-            librariesDir.deleteRecursively()
-            return null
-        }
-
-        val extracted = runCatching {
-            extractZipSafely(downloadedArchive, librariesDir)
-        }
-        if (extracted.isFailure) {
-            librariesDir.deleteRecursively()
-            return null
-        }
-
-        appendInstalled(entry)
-
-        return entry.version
     }
 
     fun getLibraries(version: String): File {
