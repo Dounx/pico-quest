@@ -359,6 +359,7 @@ fun AppContent(
                         },
                         actions = {
                             AssistChip(
+                                enabled = tabsEnabled,
                                 onClick = {
                                     if (tabsEnabled) {
                                         selectedTabIndex = 2

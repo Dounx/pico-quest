@@ -205,15 +205,32 @@ fun QuestLibraryScreen(
                 else -> {
                     val apps = viewModel.filteredApps()
                     if (apps.isEmpty()) {
+                        val isFilteredEmpty = viewModel.libraryApps.isNotEmpty()
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = strings.metaEmptyLibrary,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = if (isFilteredEmpty) strings.metaNoMatchingApps else strings.metaEmptyLibrary,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (isFilteredEmpty) {
+                                    OutlinedButton(
+                                        modifier = Modifier.height(48.dp),
+                                        onClick = {
+                                            viewModel.searchQuery = ""
+                                            viewModel.filterMode = LibraryFilterMode.ALL
+                                        },
+                                    ) {
+                                        Text(strings.metaResetFilters)
+                                    }
+                                }
+                            }
                         }
                     } else {
                         LazyVerticalGrid(
@@ -413,6 +430,7 @@ private fun LandingStepPill(text: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountHeaderBar(
     displayName: String,
@@ -422,16 +440,11 @@ private fun AccountHeaderBar(
     onSignOut: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
-    ) {
+    val isCompact = screenWidthDp() < 640.dp
+
+    val identityRow: @Composable (Modifier) -> Unit = { identityModifier ->
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+            modifier = identityModifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -454,22 +467,60 @@ private fun AccountHeaderBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            FilledTonalButton(
-                modifier = Modifier.height(48.dp),
-                enabled = !isLoading,
-                onClick = onRefresh,
+        }
+    }
+
+    val actionButtons: @Composable () -> Unit = {
+        FilledTonalButton(
+            modifier = Modifier.height(48.dp),
+            enabled = !isLoading,
+            onClick = onRefresh,
+        ) {
+            Icon(Icons.Default.Refresh, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(strings.metaRefreshLibrary)
+        }
+        OutlinedButton(
+            modifier = Modifier.height(48.dp),
+            onClick = onSignOut,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(strings.metaSignOut)
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        if (isCompact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(strings.metaRefreshLibrary)
+                identityRow(Modifier.fillMaxWidth())
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    actionButtons()
+                }
             }
-            OutlinedButton(
-                modifier = Modifier.height(48.dp),
-                onClick = onSignOut,
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(strings.metaSignOut)
+                identityRow(Modifier.weight(1f))
+                actionButtons()
             }
         }
     }

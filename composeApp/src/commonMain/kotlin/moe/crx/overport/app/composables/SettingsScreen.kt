@@ -13,6 +13,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.LocalPermissionSnapshot
 import moe.crx.overport.app.PlatformAppBridge
+import moe.crx.overport.app.screenWidthDp
 import moe.crx.overport.app.i18n.AppLanguage
 import moe.crx.overport.app.i18n.LocalAppLanguage
 import moe.crx.overport.app.i18n.LocalAppStrings
@@ -134,23 +137,41 @@ fun SettingsScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    AppLanguage.entries.forEach { language ->
-                        val selected = language == currentLanguage
-                        LanguageOptionCard(
-                            language = language,
-                            selected = selected,
-                            activeLabel = strings.settingsLanguageActive,
-                            onClick = { onSelectLanguage(language) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                        )
+                val isCompactLanguages = screenWidthDp() < 720.dp
+                if (isCompactLanguages) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppLanguage.entries.forEach { language ->
+                            LanguageOptionCard(
+                                language = language,
+                                selected = language == currentLanguage,
+                                activeLabel = strings.settingsLanguageActive,
+                                onClick = { onSelectLanguage(language) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        AppLanguage.entries.forEach { language ->
+                            val selected = language == currentLanguage
+                            LanguageOptionCard(
+                                language = language,
+                                selected = selected,
+                                activeLabel = strings.settingsLanguageActive,
+                                onClick = { onSelectLanguage(language) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            )
+                        }
                     }
                 }
             }
@@ -218,6 +239,7 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FoveatedRenderingSectionCard(
     platformBridge: PlatformAppBridge,
@@ -227,6 +249,7 @@ private fun FoveatedRenderingSectionCard(
     val strings = LocalAppStrings.current
     val foveationEnabled = preferences.mode != FoveatedRenderingMode.DISABLED
     val eyeTrackingGranted = LocalPermissionSnapshot.current.eyeTrackingPermissionGranted
+    val isCompactModes = screenWidthDp() < 720.dp
 
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -269,37 +292,30 @@ private fun FoveatedRenderingSectionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val modes = listOf(
-                    Triple(
-                        FoveatedRenderingMode.EYE_TRACKED,
-                        strings.foveationModeEyeTracked,
-                        strings.foveationModeEyeTrackedDesc,
-                    ),
-                    Triple(
-                        FoveatedRenderingMode.FIXED,
-                        strings.foveationModeFixed,
-                        strings.foveationModeFixedDesc,
-                    ),
-                    Triple(
-                        FoveatedRenderingMode.DISABLED,
-                        strings.foveationModeDisabled,
-                        strings.foveationModeDisabledDesc,
-                    ),
-                )
-                modes.forEach { (mode, title, desc) ->
+            val modes = listOf(
+                Triple(
+                    FoveatedRenderingMode.EYE_TRACKED,
+                    strings.foveationModeEyeTracked,
+                    strings.foveationModeEyeTrackedDesc,
+                ),
+                Triple(
+                    FoveatedRenderingMode.FIXED,
+                    strings.foveationModeFixed,
+                    strings.foveationModeFixedDesc,
+                ),
+                Triple(
+                    FoveatedRenderingMode.DISABLED,
+                    strings.foveationModeDisabled,
+                    strings.foveationModeDisabledDesc,
+                ),
+            )
+            val renderModeCard: @Composable (Triple<FoveatedRenderingMode, String, String>, Modifier) -> Unit =
+                { (mode, title, desc), cardModifier ->
                     val selected = preferences.mode == mode
                     SpatialSelectableCard(
                         selected = selected,
                         onClick = { onUpdatePreferences(preferences.copy(mode = mode)) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
+                        modifier = cardModifier,
                         cornerRadius = 16.dp,
                     ) { colors ->
                         Row(
@@ -327,6 +343,27 @@ private fun FoveatedRenderingSectionCard(
                         )
                     }
                 }
+
+            if (isCompactModes) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    modes.forEach { modeItem ->
+                        renderModeCard(modeItem, Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    modes.forEach { modeItem ->
+                        renderModeCard(modeItem, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
             }
 
             AnimatedVisibility(
@@ -341,9 +378,10 @@ private fun FoveatedRenderingSectionCard(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             FoveationLevel.entries.forEach { level ->
                                 val label = when (level) {
@@ -453,32 +491,36 @@ private fun AppUpdateSectionCard(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.SystemUpdate,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = strings.updateSectionTitle,
-                        style = MaterialTheme.typography.titleMedium,
+            val isCompactUpdate = screenWidthDp() < 640.dp
+            val isBusy = state is AppUpdateState.Checking || state is AppUpdateState.Downloading
+            val updateHeaderTitle: @Composable (Modifier) -> Unit = { titleModifier ->
+                Row(
+                    modifier = titleModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
                     )
-                    Text(
-                        text = strings.updateSectionSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.updateSectionTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = strings.updateSectionSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-
-                val isBusy = state is AppUpdateState.Checking || state is AppUpdateState.Downloading
+            }
+            val checkUpdateButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                 FilledTonalButton(
-                    modifier = Modifier.height(48.dp),
+                    modifier = buttonModifier.height(48.dp),
                     enabled = !isBusy,
                     onClick = { updateViewModel.checkForUpdates(userInitiated = true) },
                 ) {
@@ -489,6 +531,25 @@ private fun AppUpdateSectionCard(
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(if (state is AppUpdateState.Checking) strings.updateChecking else strings.updateCheckNow)
+                }
+            }
+
+            if (isCompactUpdate) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    updateHeaderTitle(Modifier.fillMaxWidth())
+                    checkUpdateButton(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    updateHeaderTitle(Modifier.weight(1f))
+                    checkUpdateButton(Modifier)
                 }
             }
 
@@ -507,30 +568,54 @@ private fun AppUpdateSectionCard(
                     } else {
                         state.update.version
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "${strings.updateAvailableVersion}: $targetLabel",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Button(
-                            modifier = Modifier.height(48.dp),
-                            onClick = { updateViewModel.openDialog() },
+                    val actionLabel = if (supportsDirectInstall && !state.update.apkDownloadUrl.isNullOrBlank()) {
+                        strings.updateDownloadInstall
+                    } else {
+                        strings.updateOpenRelease
+                    }
+                    if (isCompactUpdate) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(Icons.Default.CloudDownload, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
                             Text(
-                                if (supportsDirectInstall && !state.update.apkDownloadUrl.isNullOrBlank()) {
-                                    strings.updateDownloadInstall
-                                } else {
-                                    strings.updateOpenRelease
-                                }
+                                text = "${strings.updateAvailableVersion}: $targetLabel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
                             )
+                            Button(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                onClick = { updateViewModel.openDialog() },
+                            ) {
+                                Icon(Icons.Default.CloudDownload, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(actionLabel)
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = "${strings.updateAvailableVersion}: $targetLabel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                modifier = Modifier.height(48.dp),
+                                onClick = { updateViewModel.openDialog() },
+                            ) {
+                                Icon(Icons.Default.CloudDownload, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(actionLabel)
+                            }
                         }
                     }
                 }
@@ -606,32 +691,25 @@ private fun AppUpdateSectionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val channels = listOf(
-                    Triple(
-                        UpdateChannel.STABLE,
-                        strings.updateChannelStable,
-                        strings.updateChannelStableDesc,
-                    ),
-                    Triple(
-                        UpdateChannel.LATEST,
-                        strings.updateChannelLatest,
-                        strings.updateChannelLatestDesc,
-                    ),
-                )
-                channels.forEach { (channel, title, desc) ->
+            val channels = listOf(
+                Triple(
+                    UpdateChannel.STABLE,
+                    strings.updateChannelStable,
+                    strings.updateChannelStableDesc,
+                ),
+                Triple(
+                    UpdateChannel.LATEST,
+                    strings.updateChannelLatest,
+                    strings.updateChannelLatestDesc,
+                ),
+            )
+            val renderChannelCard: @Composable (Triple<UpdateChannel, String, String>, Modifier) -> Unit =
+                { (channel, title, desc), cardModifier ->
                     val selected = prefs.channel == channel
                     SpatialSelectableCard(
                         selected = selected,
                         onClick = { updateViewModel.setUpdateChannel(channel) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
+                        modifier = cardModifier,
                         cornerRadius = 16.dp,
                     ) { colors ->
                         Row(
@@ -657,6 +735,27 @@ private fun AppUpdateSectionCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.subtitleColor,
                         )
+                    }
+                }
+
+            if (isCompactUpdate) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    channels.forEach { channelItem ->
+                        renderChannelCard(channelItem, Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    channels.forEach { channelItem ->
+                        renderChannelCard(channelItem, Modifier.weight(1f).fillMaxHeight())
                     }
                 }
             }

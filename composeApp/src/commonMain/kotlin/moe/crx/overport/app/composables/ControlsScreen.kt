@@ -38,6 +38,7 @@ import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.LocalInputSnapshot
 import moe.crx.overport.app.input.PicoInputMode
+import moe.crx.overport.app.screenWidthDp
 
 @Composable
 fun ControlsScreen(
@@ -49,6 +50,9 @@ fun ControlsScreen(
     val permissions = LocalPermissionSnapshot.current
     val canInstallPackages = permissions.canRequestPackageInstalls
     val strings = LocalAppStrings.current
+    val screenWidth = screenWidthDp()
+    val isCompactCards = screenWidth < 720.dp
+    val isCompactHeader = screenWidth < 640.dp
 
     Column(
         modifier = Modifier
@@ -67,57 +71,83 @@ fun ControlsScreen(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Icon(
-                    imageVector = if (canInstallPackages) Icons.Default.CheckCircle else Icons.Default.Security,
-                    contentDescription = null,
-                    tint = if (canInstallPackages) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.tertiary
-                    },
-                    modifier = Modifier.size(32.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (platformBridge.isPicoSpacePro) strings.controlsPicoDetected else strings.controlsStandardRuntime,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = if (!platformBridge.supportsDirectApkInstall) {
-                            strings.controlsDesktopExportHint
-                        } else if (canInstallPackages) {
-                            strings.controlsInstallReady
+            val statusSummary: @Composable (Modifier) -> Unit = { summaryModifier ->
+                Row(
+                    modifier = summaryModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(
+                        imageVector = if (canInstallPackages) Icons.Default.CheckCircle else Icons.Default.Security,
+                        contentDescription = null,
+                        tint = if (canInstallPackages) {
+                            MaterialTheme.colorScheme.primary
                         } else {
-                            strings.controlsInstallNeedPermission
+                            MaterialTheme.colorScheme.tertiary
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp),
                     )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (platformBridge.isPicoSpacePro) strings.controlsPicoDetected else strings.controlsStandardRuntime,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = if (!platformBridge.supportsDirectApkInstall) {
+                                strings.controlsDesktopExportHint
+                            } else if (canInstallPackages) {
+                                strings.controlsInstallReady
+                            } else {
+                                strings.controlsInstallNeedPermission
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                if (platformBridge.supportsDirectApkInstall && !canInstallPackages) {
-                    Button(
-                        modifier = Modifier.height(52.dp),
-                        onClick = { platformBridge.openUnknownSourcesSettings() },
-                    ) {
-                        Text(strings.controlsGrantInstall)
+            }
+            val needsGrantButton = platformBridge.supportsDirectApkInstall && !canInstallPackages
+            if (isCompactHeader) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    statusSummary(Modifier.fillMaxWidth())
+                    if (needsGrantButton) {
+                        Button(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            onClick = { platformBridge.openUnknownSourcesSettings() },
+                        ) {
+                            Text(strings.controlsGrantInstall)
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    statusSummary(Modifier.weight(1f))
+                    if (needsGrantButton) {
+                        Button(
+                            modifier = Modifier.height(52.dp),
+                            onClick = { platformBridge.openUnknownSourcesSettings() },
+                        ) {
+                            Text(strings.controlsGrantInstall)
+                        }
                     }
                 }
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        val renderModeCards: @Composable (Modifier) -> Unit = { cardModifier ->
             InputModeCard(
                 title = strings.inputModeEyeHand,
                 status = if (snapshot.eyeHandAvailable) strings.statusReady else strings.statusUnavailable,
@@ -125,7 +155,7 @@ fun ControlsScreen(
                 icon = Icons.Default.PanTool,
                 selected = snapshot.activeMode == PicoInputMode.EYE_HAND,
                 onClick = { onSelectInputMode(PicoInputMode.EYE_HAND) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = cardModifier,
             )
 
             InputModeCard(
@@ -135,7 +165,7 @@ fun ControlsScreen(
                 icon = Icons.Default.SportsEsports,
                 selected = snapshot.activeMode == PicoInputMode.CONTROLLER,
                 onClick = { onSelectInputMode(PicoInputMode.CONTROLLER) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = cardModifier,
             )
 
             InputModeCard(
@@ -145,8 +175,26 @@ fun ControlsScreen(
                 icon = Icons.Default.Keyboard,
                 selected = snapshot.activeMode == PicoInputMode.SMARTYPE_KEYBOARD,
                 onClick = { onSelectInputMode(PicoInputMode.SMARTYPE_KEYBOARD) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = cardModifier,
             )
+        }
+
+        if (isCompactCards) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                renderModeCards(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                renderModeCards(Modifier.weight(1f).fillMaxHeight())
+            }
         }
     }
 }
