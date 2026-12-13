@@ -53,6 +53,7 @@ import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.model.AppUpdateState
 import moe.crx.overport.app.model.AppUpdateViewModel
+import moe.crx.overport.app.model.UpdateErrorKind
 import moe.crx.overport.foveation.FoveatedRenderingMode
 import moe.crx.overport.foveation.FoveationLevel
 import moe.crx.overport.foveation.FoveationPreferences
@@ -569,8 +570,12 @@ private fun AppUpdateSectionCard(
                 }
 
                 is AppUpdateState.Error -> {
+                    val fallback = when (state.kind) {
+                        UpdateErrorKind.CHECK_FAILED -> strings.updateErrorCheckFailed
+                        UpdateErrorKind.DOWNLOAD_FAILED, UpdateErrorKind.INSTALL_FAILED -> strings.updateErrorDownloadFailed
+                    }
                     Text(
-                        text = state.message,
+                        text = state.rawMessage?.takeIf { it.isNotBlank() } ?: fallback,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

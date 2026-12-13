@@ -51,12 +51,42 @@ enum class InstallStage {
     INSTALLING,
 }
 
+sealed interface WorkingDetail {
+    data object CheckingRuntime : WorkingDetail
+    data class DownloadingFile(val fileName: String, val percent: Int) : WorkingDetail
+    data object DecompilingAndPatching : WorkingDetail
+    data class ApplyingPatch(val patchKey: String) : WorkingDetail
+    data object SigningApk : WorkingDetail
+    data object StagingObb : WorkingDetail
+    data object LaunchingInstaller : WorkingDetail
+}
+
+sealed interface LibraryBannerMessage {
+    data object InstallerOpened : LibraryBannerMessage
+    data object InstallPermissionRequired : LibraryBannerMessage
+    data class ExportedLocally(val path: String) : LibraryBannerMessage
+    data class LaunchFailed(val appName: String) : LibraryBannerMessage
+}
+
+enum class LibraryErrorKind {
+    START_LOGIN,
+    CALLBACK_FAILED,
+    TOKEN_SIGN_IN,
+    LOAD_LIBRARY,
+    DOWNLOAD_ADAPT,
+}
+
+data class LibraryErrorMessage(
+    val kind: LibraryErrorKind,
+    val rawMessage: String? = null,
+)
+
 sealed class AppInstallState {
     data object Idle : AppInstallState()
     data class Working(
         val stage: InstallStage,
         val progress: Float,
-        val detail: String,
+        val detail: WorkingDetail,
     ) : AppInstallState()
     data class ReadyToInstall(
         val patchedApk: File,
@@ -66,7 +96,7 @@ sealed class AppInstallState {
     ) : AppInstallState()
     data class Exported(val apkFile: File) : AppInstallState()
     data object Installed : AppInstallState()
-    data class Failed(val message: String) : AppInstallState()
+    data class Failed(val error: LibraryErrorMessage) : AppInstallState()
 }
 
 class QuestLibraryViewModel(
@@ -93,7 +123,7 @@ class QuestLibraryViewModel(
     var isAuthenticating by mutableStateOf(false)
         private set
 
-    var authError by mutableStateOf<String?>(null)
+    var authError by mutableStateOf<LibraryErrorMessage?>(null)
         private set
 
     var libraryApps by mutableStateOf<List<QuestLibraryApp>>(emptyList())
@@ -102,14 +132,14 @@ class QuestLibraryViewModel(
     var isLoadingLibrary by mutableStateOf(false)
         private set
 
-    var libraryError by mutableStateOf<String?>(null)
+    var libraryError by mutableStateOf<LibraryErrorMessage?>(null)
         private set
 
     var searchQuery by mutableStateOf("")
 
     var filterMode by mutableStateOf(LibraryFilterMode.ALL)
 
-    var statusBanner by mutableStateOf<String?>(null)
+    var statusBanner by mutableStateOf<LibraryBannerMessage?>(null)
         private set
 
     val appStates = mutableStateMapOf<String, AppInstallState>()
@@ -145,7 +175,7 @@ class QuestLibraryViewModel(
             }.onSuccess { sessionStart ->
                 activeSsoLogin = sessionStart
             }.onFailure { error ->
-                authError = error.message ?: "Unable to start Meta login."
+                authError = LibraryErrorMessage(LibraryErrorKind.START_LOGIN, error.message)
             }
             isAuthenticating = false
         }
@@ -170,7 +200,7 @@ class QuestLibraryViewModel(
                 accountSession = session
                 refreshLibrary()
             }.onFailure { error ->
-                authError = error.message ?: "Meta login callback failed."
+                authError = LibraryErrorMessage(LibraryErrorKind.CALLBACK_FAILED, error.message)
             }
             isAuthenticating = false
         }
@@ -198,7 +228,7 @@ class QuestLibraryViewModel(
                 accountSession = session
                 refreshLibrary()
             }.onFailure { error ->
-                authError = error.message ?: "Meta token sign-in failed."
+                authError = LibraryErrorMessage(LibraryErrorKind.TOKEN_SIGN_IN, error.message)
             }
             isAuthenticating = false
         }
@@ -249,7 +279,7 @@ class QuestLibraryViewModel(
                 libraryApps = apps
                 refreshInstalledStates()
             }.onFailure { error ->
-                libraryError = error.message ?: "Failed to load Meta Quest library."
+                libraryError = LibraryErrorMessage(LibraryErrorKind.LOAD_LIBRARY, error.message)
             }
             isLoadingLibrary = false
         }
@@ -368,7 +398,7 @@ class QuestLibraryViewModel(
             fun postWorkingState(
                 stage: InstallStage,
                 progress: Float,
-                detail: String,
+                detail: WorkingDetail,
                 force: Boolean = false,
             ) {
                 val now = System.currentTimeMillis()
@@ -392,7 +422,7 @@ class QuestLibraryViewModel(
                 appStates[app.appId] = AppInstallState.Working(
                     stage = InstallStage.PREPARING_RUNTIME,
                     progress = 0.05f,
-                    detail = "Checking Overport runtime...",
+                    detail = WorkingDetail.CheckingRuntime,
                 )
 
                 val downloadsRoot = File(dataDirectory, "quest_downloads/${app.appId}")
@@ -424,7 +454,7 @@ class QuestLibraryViewModel(
                         postWorkingState(
                             stage = InstallStage.DOWNLOADING,
                             progress = mappedProgress,
-                            detail = "${progress.currentFileName} ($percent%)",
+                            detail = WorkingDetail.DownloadingFile(progress.currentFileName, percent),
                             force = progress.fraction >= 1f,
                         )
                     }
@@ -433,7 +463,7 @@ class QuestLibraryViewModel(
                 appStates[app.appId] = AppInstallState.Working(
                     stage = InstallStage.PATCHING,
                     progress = 0.70f,
-                    detail = "Decompiling & applying Pico Space Pro patches...",
+                    detail = WorkingDetail.DecompilingAndPatching,
                 )
 
                 val patchedApk = withContext(Dispatchers.IO) {
@@ -458,7 +488,7 @@ class QuestLibraryViewModel(
                         postWorkingState(
                             stage = InstallStage.PATCHING,
                             progress = patchProgress,
-                            detail = patch.name,
+                            detail = WorkingDetail.ApplyingPatch(patch.name),
                             force = true,
                         )
                     }
@@ -468,7 +498,7 @@ class QuestLibraryViewModel(
                     postWorkingState(
                         stage = InstallStage.PATCHING,
                         progress = 0.92f,
-                        detail = "Signing patched APK...",
+                        detail = WorkingDetail.SigningApk,
                         force = true,
                     )
                     ensureActive()
@@ -492,7 +522,7 @@ class QuestLibraryViewModel(
                 throw error
             } catch (error: Throwable) {
                 appStates[app.appId] = AppInstallState.Failed(
-                    error.message ?: "Failed to download or adapt application."
+                    LibraryErrorMessage(LibraryErrorKind.DOWNLOAD_ADAPT, error.message)
                 )
             } finally {
                 if (activeJobs[app.appId] === jobRef) {
@@ -517,7 +547,7 @@ class QuestLibraryViewModel(
     fun launchApp(app: QuestLibraryApp): Boolean {
         val launched = platformBridge.launchInstalledPackage(app.packageName)
         if (!launched) {
-            statusBanner = "Unable to launch ${app.displayName}."
+            statusBanner = LibraryBannerMessage.LaunchFailed(app.displayName)
         }
         return launched
     }
@@ -532,13 +562,15 @@ class QuestLibraryViewModel(
             appStates[appId] = AppInstallState.Working(
                 stage = InstallStage.INSTALLING,
                 progress = 0.95f,
-                detail = "Staging OBB data files...",
+                detail = WorkingDetail.StagingObb,
             )
             val obbError = withContext(Dispatchers.IO) {
                 platformBridge.stageObbFiles(obbFiles, packageName)
             }
             if (obbError != null) {
-                appStates[appId] = AppInstallState.Failed(obbError)
+                appStates[appId] = AppInstallState.Failed(
+                    LibraryErrorMessage(LibraryErrorKind.DOWNLOAD_ADAPT, obbError)
+                )
                 return
             }
         }
@@ -546,7 +578,7 @@ class QuestLibraryViewModel(
         appStates[appId] = AppInstallState.Working(
             stage = InstallStage.INSTALLING,
             progress = 0.98f,
-            detail = "Launching installer...",
+            detail = WorkingDetail.LaunchingInstaller,
         )
 
         when (val result = platformBridge.installPatchedApk(patchedApk, obbFiles, packageName)) {
@@ -557,7 +589,7 @@ class QuestLibraryViewModel(
                     packageName = packageName,
                     needsPermission = false,
                 )
-                statusBanner = "Installer opened. Confirm installation to launch on Pico Space Pro."
+                statusBanner = LibraryBannerMessage.InstallerOpened
             }
             ApkInstallResult.NeedsInstallPermission -> {
                 appStates[appId] = AppInstallState.ReadyToInstall(
@@ -566,14 +598,16 @@ class QuestLibraryViewModel(
                     packageName = packageName,
                     needsPermission = true,
                 )
-                statusBanner = "Allow installing unknown apps in Settings, then tap Install APK."
+                statusBanner = LibraryBannerMessage.InstallPermissionRequired
             }
             is ApkInstallResult.ExportedLocally -> {
                 appStates[appId] = AppInstallState.Exported(result.apkFile)
-                statusBanner = "Patched APK saved to ${result.apkFile.absolutePath}"
+                statusBanner = LibraryBannerMessage.ExportedLocally(result.apkFile.absolutePath)
             }
             is ApkInstallResult.Failed -> {
-                appStates[appId] = AppInstallState.Failed(result.message)
+                appStates[appId] = AppInstallState.Failed(
+                    LibraryErrorMessage(LibraryErrorKind.DOWNLOAD_ADAPT, result.message)
+                )
             }
         }
     }

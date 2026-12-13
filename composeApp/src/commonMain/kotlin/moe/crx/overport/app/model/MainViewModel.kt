@@ -17,12 +17,18 @@ import moe.crx.overport.patches.PLATFORM_ICON_RESIZER
 import moe.crx.overport.patching.PatcherContext
 import moe.crx.overport.utils.HttpUtil.download
 import moe.crx.overport.versions.VersionManager
-import org.jetbrains.compose.resources.getString
-import overportapp.composeapp.generated.resources.*
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
+
+enum class PatcherProgressStage {
+    PREPARING,
+    DECOMPILING,
+    PATCHING,
+    COMPILING,
+    CLEANING,
+}
 
 class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) : ViewModel() {
     companion object {
@@ -40,18 +46,18 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
         private set
     var working by mutableStateOf(false)
         private set
-    var currentProgress by mutableStateOf<String?>(null)
+    var currentProgressStage by mutableStateOf<PatcherProgressStage?>(null)
         private set
     var currentProgressFloat by mutableStateOf<Float?>(null)
         private set
 
     private suspend fun <T> usePatcher(
-        progressText: String,
+        stage: PatcherProgressStage,
         progressFloat: Float,
         block: PatcherContext.() -> T,
     ): T? {
         working = true
-        currentProgress = progressText
+        currentProgressStage = stage
         currentProgressFloat = progressFloat
         return try {
             val state = patcherState ?: return null
@@ -60,7 +66,7 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
             }
         } finally {
             working = false
-            currentProgress = null
+            currentProgressStage = null
         }
     }
 
@@ -72,15 +78,13 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
             fileName,
             ""
         )
-        val label = getString(Res.string.progress_preparing)
-        usePatcher(label, 0.0f) {
+        usePatcher(PatcherProgressStage.PREPARING, 0.0f) {
             checkout()
         }
     }
 
     suspend fun prepare(inputStream: InputStream) {
-        val label = getString(Res.string.progress_decompiling)
-        val decodedIcon = usePatcher(label, 0.25f) {
+        val decodedIcon = usePatcher(PatcherProgressStage.DECOMPILING, 0.25f) {
             prepare(inputStream)
             appIcon()?.let { file ->
                 runCatching {
@@ -98,23 +102,20 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
     }
 
     suspend fun process(patches: Map<String, List<String>>) {
-        val label = getString(Res.string.progress_patching)
-        usePatcher(label, 0.50f) {
+        usePatcher(PatcherProgressStage.PATCHING, 0.50f) {
             patch(patches)
         }
     }
 
     suspend fun export(outputStream: OutputStream) {
-        val label = getString(Res.string.progress_compiling)
-        usePatcher(label, 0.75f) {
+        usePatcher(PatcherProgressStage.COMPILING, 0.75f) {
             export(outputStream)
         }
     }
 
     suspend fun cancel() {
-        val label = getString(Res.string.progress_cleaning)
         try {
-            usePatcher(label, 1.0f) {
+            usePatcher(PatcherProgressStage.CLEANING, 1.0f) {
                 cleanup()
             }
         } finally {

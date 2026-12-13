@@ -21,6 +21,12 @@ import moe.crx.overport.update.UpdatePreferencesStore
 import moe.crx.overport.versions.VersionManager
 import java.io.File
 
+enum class UpdateErrorKind {
+    CHECK_FAILED,
+    DOWNLOAD_FAILED,
+    INSTALL_FAILED,
+}
+
 sealed class AppUpdateState {
     data object Idle : AppUpdateState()
     data object Checking : AppUpdateState()
@@ -41,7 +47,10 @@ sealed class AppUpdateState {
         val update: AppUpdateInfo,
         val apkFile: File,
     ) : AppUpdateState()
-    data class Error(val message: String) : AppUpdateState()
+    data class Error(
+        val kind: UpdateErrorKind,
+        val rawMessage: String? = null,
+    ) : AppUpdateState()
 }
 
 class AppUpdateViewModel(
@@ -152,7 +161,7 @@ class AppUpdateViewModel(
                 }
             }.onFailure { error ->
                 if (userInitiated) {
-                    updateState = AppUpdateState.Error(error.message ?: "Unable to check for updates.")
+                    updateState = AppUpdateState.Error(UpdateErrorKind.CHECK_FAILED, error.message)
                 } else {
                     updateState = AppUpdateState.Idle
                 }
@@ -216,7 +225,7 @@ class AppUpdateViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                updateState = AppUpdateState.Error(error.message ?: "Failed to download update.")
+                updateState = AppUpdateState.Error(UpdateErrorKind.DOWNLOAD_FAILED, error.message)
             }
         }
     }
@@ -261,7 +270,7 @@ class AppUpdateViewModel(
                 updateState = AppUpdateState.Exported(update, result.apkFile)
             }
             is ApkInstallResult.Failed -> {
-                updateState = AppUpdateState.Error(result.message)
+                updateState = AppUpdateState.Error(UpdateErrorKind.INSTALL_FAILED, result.message)
             }
         }
     }

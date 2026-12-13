@@ -67,12 +67,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.MetaSsoLoginView
+import moe.crx.overport.app.i18n.AppStrings
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.model.AppInstallState
 import moe.crx.overport.app.model.InstallStage
+import moe.crx.overport.app.model.LibraryBannerMessage
+import moe.crx.overport.app.model.LibraryErrorKind
+import moe.crx.overport.app.model.LibraryErrorMessage
 import moe.crx.overport.app.model.LibraryFilterMode
 import moe.crx.overport.app.model.QuestLibraryViewModel
+import moe.crx.overport.app.model.WorkingDetail
 import moe.crx.overport.meta.QuestLibraryApp
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
@@ -89,8 +94,14 @@ fun QuestLibraryScreen(
     val strings = LocalAppStrings.current
     var showTokenDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(viewModel.statusBanner) {
-        val message = viewModel.statusBanner ?: return@LaunchedEffect
+    LaunchedEffect(viewModel.statusBanner, strings) {
+        val banner = viewModel.statusBanner ?: return@LaunchedEffect
+        val message = when (banner) {
+            LibraryBannerMessage.InstallerOpened -> strings.metaBannerInstallerOpened
+            LibraryBannerMessage.InstallPermissionRequired -> strings.metaBannerInstallPermission
+            is LibraryBannerMessage.ExportedLocally -> "${strings.metaBannerExportedPrefix} ${banner.path}"
+            is LibraryBannerMessage.LaunchFailed -> "${strings.metaBannerLaunchFailedPrefix} ${banner.appName}"
+        }
         snackbarHostState.showSnackbar(message)
         viewModel.clearStatusBanner()
     }
@@ -109,7 +120,7 @@ fun QuestLibraryScreen(
     if (session == null) {
         MetaSignInLanding(
             isAuthenticating = viewModel.isAuthenticating,
-            authError = viewModel.authError,
+            authError = viewModel.authError?.resolve(strings),
             onSignInMeta = { viewModel.startNativeSsoLogin() },
             onSignInToken = { showTokenDialog = true },
         )
@@ -163,7 +174,7 @@ fun QuestLibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
-                                text = viewModel.libraryError ?: "",
+                                text = viewModel.libraryError?.resolve(strings) ?: "",
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyLarge,
                             )
@@ -340,6 +351,29 @@ private fun MetaSignInLanding(
                 }
             }
         }
+    }
+}
+
+private fun WorkingDetail.resolve(strings: AppStrings): String = when (this) {
+    WorkingDetail.CheckingRuntime -> strings.metaDetailCheckingRuntime
+    is WorkingDetail.DownloadingFile -> "$fileName ($percent%)"
+    WorkingDetail.DecompilingAndPatching -> strings.metaDetailDecompiling
+    is WorkingDetail.ApplyingPatch -> strings.patchNames[patchKey] ?: patchKey
+    WorkingDetail.SigningApk -> strings.metaDetailSigning
+    WorkingDetail.StagingObb -> strings.metaDetailStagingObb
+    WorkingDetail.LaunchingInstaller -> strings.metaDetailLaunchingInstaller
+}
+
+private fun LibraryErrorMessage.resolve(strings: AppStrings): String {
+    if (!rawMessage.isNullOrBlank()) {
+        return rawMessage
+    }
+    return when (kind) {
+        LibraryErrorKind.START_LOGIN -> strings.metaErrorStartLogin
+        LibraryErrorKind.CALLBACK_FAILED -> strings.metaErrorCallbackFailed
+        LibraryErrorKind.TOKEN_SIGN_IN -> strings.metaErrorTokenSignIn
+        LibraryErrorKind.LOAD_LIBRARY -> strings.metaErrorLoadLibrary
+        LibraryErrorKind.DOWNLOAD_ADAPT -> strings.metaErrorDownloadAdapt
     }
 }
 
@@ -611,7 +645,7 @@ private fun QuestAppCard(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
-                            text = installState.detail,
+                            text = installState.detail.resolve(strings),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -694,7 +728,7 @@ private fun QuestAppCard(
                 is AppInstallState.Failed -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = installState.message,
+                            text = installState.error.resolve(strings),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 2,

@@ -17,11 +17,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.crx.overport.app.decodeBitmap
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.util.ModifierUtil.rounded
 import moe.crx.overport.config.getApplicationInfo
-import org.jetbrains.compose.resources.stringResource
-import overportapp.composeapp.generated.resources.Res
-import overportapp.composeapp.generated.resources.unknown_package
 import java.util.*
 
 private data class CachedAppMetadata(
@@ -120,7 +118,7 @@ fun ApplicationInfo(
                 Text("$it ($applicationVersion)")
             }
             Text(
-                applicationPackage ?: stringResource(Res.string.unknown_package),
+                applicationPackage.ifBlank { LocalAppStrings.current.unknownPackage },
                 color = MaterialTheme.colorScheme.secondary
             )
         }

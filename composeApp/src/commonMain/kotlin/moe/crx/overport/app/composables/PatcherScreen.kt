@@ -13,11 +13,11 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.model.MainViewModel
+import moe.crx.overport.app.model.PatcherProgressStage
 import moe.crx.overport.foveation.FoveationPreferences
 import moe.crx.overport.utils.CantCheckoutException
-import org.jetbrains.compose.resources.getString
-import overportapp.composeapp.generated.resources.*
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -31,6 +31,8 @@ fun PatcherScreen(
     saveFlow: MutableSharedFlow<OutputStream?>,
     foveationPreferences: FoveationPreferences = FoveationPreferences(),
 ) {
+    val strings = LocalAppStrings.current
+    val currentStrings by rememberUpdatedState(strings)
     val scope = rememberCoroutineScope()
     var inputFile by remember { mutableStateOf<Pair<String, InputStream>?>(null) }
     var errorMessage by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
@@ -38,6 +40,14 @@ fun PatcherScreen(
 
     val inProgress = viewModel.working || viewModel.isApkLoaded()
     val isPatcherVisible = !viewModel.working && viewModel.isApkLoaded()
+    val progressLabel = when (viewModel.currentProgressStage) {
+        PatcherProgressStage.PREPARING -> strings.progressPreparing
+        PatcherProgressStage.DECOMPILING -> strings.progressDecompiling
+        PatcherProgressStage.PATCHING -> strings.progressPatching
+        PatcherProgressStage.COMPILING -> strings.progressCompiling
+        PatcherProgressStage.CLEANING -> strings.progressCleaning
+        null -> null
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -62,13 +72,13 @@ fun PatcherScreen(
                 viewModel.export(outputStream)
                 runCatching { outputStream.flush() }
                 scope.launch {
-                    snackbarHostState.showSnackbar(getString(Res.string.apk_file_exported))
+                    snackbarHostState.showSnackbar(currentStrings.apkFileExported)
                 }
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Throwable) {
                 ex.printStackTrace()
-                errorMessage = getString(Res.string.unknown_error) to ex.stackTraceToString()
+                errorMessage = currentStrings.unknownError to ex.stackTraceToString()
             } finally {
                 withContext(NonCancellable) {
                     runCatching { outputStream.close() }
@@ -79,7 +89,7 @@ fun PatcherScreen(
     }
 
     FadeVisibility(!isPatcherVisible) {
-        StartingCard(inProgress, viewModel.currentProgress) {
+        StartingCard(inProgress, progressLabel) {
             openFile()
         }
     }
@@ -124,11 +134,11 @@ fun PatcherScreen(
                     } catch (_: CantCheckoutException) {
                         runCatching { viewModel.cancel() }
                         errorMessage =
-                            getString(Res.string.cant_checkout_title) to getString(Res.string.cant_checkout_message)
+                            currentStrings.cantCheckoutTitle to currentStrings.cantCheckoutMessage
                     } catch (ex: Throwable) {
                         ex.printStackTrace()
                         runCatching { viewModel.cancel() }
-                        errorMessage = getString(Res.string.unknown_error) to ex.stackTraceToString()
+                        errorMessage = currentStrings.unknownError to ex.stackTraceToString()
                     } finally {
                         runCatching { stream.close() }
                         inputFile = null
