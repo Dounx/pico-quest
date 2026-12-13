@@ -75,6 +75,10 @@ data class OverportConfig(
     var vibrationMultiplier: Double = 1.0,
     @SerialName("vibration_frequency_multiplier")
     var vibrationFrequencyMultiplier: Double = 1.0,
+    @SerialName("pico_space_pro")
+    var picoSpacePro: Int = 0,
+    @SerialName("input_profile")
+    var inputProfile: String = "",
     @SerialName("database")
     var database: List<OverportConfigApplication> = listOf(),
     @SerialName("patched")

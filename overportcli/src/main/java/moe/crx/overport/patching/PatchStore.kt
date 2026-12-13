@@ -36,6 +36,7 @@ object PatchStore {
         register(PATCH_OCULUS_UNITY)
         register(PATCH_OCULUS_UNREAL)
         register(PATCH_VR_METADATA)
+        register(PATCH_PICO_SPACE_PRO)
         register(PATCH_LAUNCHER_ENTRY)
         register(PATCH_REMOVE_USES_LIBRARY)
         register(PATCH_FIX_UNREAL_CRASH)

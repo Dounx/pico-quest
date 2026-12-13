@@ -18,6 +18,7 @@ object PatchLocalizer {
         PATCH_OCULUS_UNITY to Res.string.patch_oculus_unity,
         PATCH_OCULUS_UNREAL to Res.string.patch_oculus_unreal,
         PATCH_VR_METADATA to Res.string.patch_vr_metadata,
+        PATCH_PICO_SPACE_PRO to Res.string.patch_pico_space_pro,
         PATCH_LAUNCHER_ENTRY to Res.string.patch_launcher_entry,
         PATCH_REMOVE_USES_LIBRARY to Res.string.patch_remove_uses_library,
         PATCH_FIX_UNREAL_CRASH to Res.string.patch_fix_unreal_crash,
