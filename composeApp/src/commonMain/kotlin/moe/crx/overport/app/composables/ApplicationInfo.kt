@@ -41,13 +41,20 @@ fun ApplicationInfo(
     forceLocalInfo: Boolean = false,
     useCover: Boolean = false,
 ) {
-    val cached = remember(applicationPackage) { appMetadataCache[applicationPackage] }
-    var iconIsLoading by remember(applicationPackage) { mutableStateOf(cached == null) }
+    val hasPackage = applicationPackage.isNotBlank()
+    val cached = remember(applicationPackage) {
+        if (hasPackage) appMetadataCache[applicationPackage] else null
+    }
+    var iconIsLoading by remember(applicationPackage) { mutableStateOf(hasPackage && cached == null) }
     var onlineIcon by remember(applicationPackage) { mutableStateOf(cached?.icon) }
     var onlineCover by remember(applicationPackage) { mutableStateOf(cached?.cover) }
     var onlineLabel by rememberSaveable(applicationPackage) { mutableStateOf(cached?.label) }
 
     LaunchedEffect(applicationPackage) {
+        if (applicationPackage.isBlank()) {
+            iconIsLoading = false
+            return@LaunchedEffect
+        }
         val existing = appMetadataCache[applicationPackage]
         if (existing != null) {
             onlineIcon = existing.icon

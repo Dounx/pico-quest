@@ -10,6 +10,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +23,13 @@ import moe.crx.overport.foveation.FoveationPreferences
 import moe.crx.overport.utils.CantCheckoutException
 import java.io.InputStream
 import java.io.OutputStream
+
+private data class LatchedApkMetadata(
+    val name: String,
+    val packageName: String,
+    val version: String,
+    val icon: ImageBitmap?,
+)
 
 @Composable
 fun PatcherScreen(
@@ -51,6 +59,22 @@ fun PatcherScreen(
         PatcherProgressStage.CLEANING -> strings.progressCleaning
         null -> null
     }
+    var lastProgressLabel by remember { mutableStateOf<String?>(null) }
+    if (progressLabel != null) {
+        lastProgressLabel = progressLabel
+    } else if (!inProgress) {
+        lastProgressLabel = null
+    }
+
+    var lastLoadedApk by remember { mutableStateOf<LatchedApkMetadata?>(null) }
+    if (isPatcherVisible) {
+        lastLoadedApk = LatchedApkMetadata(
+            name = viewModel.currentAppName() ?: "",
+            packageName = viewModel.currentAppPackage() ?: "",
+            version = viewModel.currentAppVersion() ?: "",
+            icon = viewModel.currentAppIcon(),
+        )
+    }
 
     LaunchedEffect(saveFlow) {
         saveFlow.collect { stream ->
@@ -77,17 +101,18 @@ fun PatcherScreen(
     }
 
     FadeVisibility(!isPatcherVisible) {
-        StartingCard(inProgress, progressLabel) {
+        StartingCard(inProgress, lastProgressLabel) {
             openFile()
         }
     }
 
     FadeVisibility(isPatcherVisible) {
+        val apk = lastLoadedApk ?: LatchedApkMetadata("", "", "", null)
         ApplicationInfoContent(
-            viewModel.currentAppName() ?: "",
-            viewModel.currentAppPackage() ?: "",
-            viewModel.currentAppVersion() ?: "",
-            viewModel.currentAppIcon(),
+            apk.name,
+            apk.packageName,
+            apk.version,
+            apk.icon,
             defaultFoveation = foveationPreferences,
             listState = patchListState,
             onCancel = {
