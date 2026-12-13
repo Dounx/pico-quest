@@ -9,7 +9,7 @@
     <string name="progress_compiling">Compiling APK…</string>
     <string name="progress_cleaning">Cleaning up…</string>
     <string name="patcher_nav_item">Patcher</string>
-    <string name="library_nav_item">Quest Library</string>
+    <string name="library_nav_item">Library</string>
     <string name="meta_sign_in_title">Connect Your Meta Account</string>
     <string name="meta_sign_in_subtitle">Sign in to browse your owned Meta Quest apps, automatically patch them for Pico Space Pro, and install with one click.</string>
     <string name="meta_sign_in_button">Sign in with Meta</string>

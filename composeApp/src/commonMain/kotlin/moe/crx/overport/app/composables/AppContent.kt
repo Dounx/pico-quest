@@ -11,15 +11,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PanTool
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -170,8 +170,8 @@ fun AppContent(
 
             val libraryNavItem = BottomNavItem(
                 name = stringResource(Res.string.library_nav_item),
-                selectedIcon = Icons.Filled.SportsEsports,
-                icon = Icons.Outlined.SportsEsports,
+                selectedIcon = Icons.Filled.Apps,
+                icon = Icons.Outlined.Apps,
             ) {
                 QuestLibraryScreen(
                     viewModel = libraryViewModel,
@@ -184,8 +184,8 @@ fun AppContent(
 
             val patcherNavItem = BottomNavItem(
                 name = stringResource(Res.string.patcher_nav_item),
-                selectedIcon = Icons.Filled.Build,
-                icon = Icons.Outlined.Build,
+                selectedIcon = Icons.Filled.AutoFixHigh,
+                icon = Icons.Outlined.AutoFixHigh,
             ) {
                 PatcherScreen(viewModel, snackbarHostState, openFile, saveFile, openFlow, saveFlow)
             }

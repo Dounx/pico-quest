@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Download
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -72,10 +72,12 @@ import moe.crx.overport.app.model.InstallStage
 import moe.crx.overport.app.model.LibraryFilterMode
 import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.meta.QuestLibraryApp
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import overportapp.composeapp.generated.resources.Res
 import overportapp.composeapp.generated.resources.action_cancel
 import overportapp.composeapp.generated.resources.action_confirm
+import overportapp.composeapp.generated.resources.app_brand_name
 import overportapp.composeapp.generated.resources.meta_action_download
 import overportapp.composeapp.generated.resources.meta_action_install
 import overportapp.composeapp.generated.resources.meta_action_launch
@@ -101,6 +103,7 @@ import overportapp.composeapp.generated.resources.meta_step_play
 import overportapp.composeapp.generated.resources.meta_step_signin
 import overportapp.composeapp.generated.resources.meta_token_dialog_title
 import overportapp.composeapp.generated.resources.meta_token_label
+import overportapp.composeapp.generated.resources.picoquest_icon
 
 @Composable
 fun QuestLibraryScreen(
@@ -282,11 +285,12 @@ private fun MetaSignInLanding(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Default.SportsEsports,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(64.dp),
+                Image(
+                    painter = painterResource(Res.drawable.picoquest_icon),
+                    contentDescription = stringResource(Res.string.app_brand_name),
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(RoundedCornerShape(20.dp)),
                 )
 
                 Text(
@@ -537,7 +541,7 @@ private fun QuestAppCard(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Default.SportsEsports,
+                            imageVector = Icons.Default.Apps,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(34.dp),
