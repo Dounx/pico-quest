@@ -216,4 +216,58 @@ class MetaStoreClientTest {
         assertTrue(progressEvents[1].fraction < progressEvents[2].fraction)
         assertEquals(1.0f, progressEvents.last().fraction, 0.001f)
     }
+
+    @Test
+    fun keepsPackageNameBlankWhenGraphQlOmitsPackageName(@TempDir tempDir: File) {
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return if (formBody.contains("doc_id=${MetaStoreClient.DOC_ID_BINARY_DETAILS}")) {
+                    MetaHttpResponse(
+                        200,
+                        """
+                        {
+                          "data": {
+                            "node": {
+                              "id": "bin_no_pkg",
+                              "version": "1.0.0",
+                              "version_code": 10,
+                              "size": "128"
+                            }
+                          }
+                        }
+                        """.trimIndent()
+                    )
+                } else {
+                    MetaHttpResponse(200, "{}")
+                }
+            }
+        }
+        val fakeDownloader = object : MetaBinaryDownloader {
+            override fun downloadFile(
+                url: String,
+                destination: File,
+                onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+            ) {
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(byteArrayOf(1, 2, 3))
+                onBytesRead(3L, 3L)
+            }
+        }
+        val client = MetaStoreClient(transport, fakeDownloader)
+        val app = QuestLibraryApp(
+            appId = "777888",
+            displayName = "Mystery Quest App",
+            packageName = "",
+            latestBinaryId = "bin_no_pkg",
+            versionCode = 10L,
+        )
+
+        val result = client.downloadQuestPackage("FRLToken", app, tempDir)
+        assertEquals("", result.packageName)
+        assertTrue(result.apkFile.name.startsWith("quest_777888-"))
+    }
 }

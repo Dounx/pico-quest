@@ -303,7 +303,7 @@ class MetaStoreClient(
             apkFile = apkFile,
             obbFile = downloadedObb,
             assetFiles = downloadedAssets,
-            packageName = packageSlug,
+            packageName = resolved.packageName,
             versionCode = resolved.versionCode,
         )
     }

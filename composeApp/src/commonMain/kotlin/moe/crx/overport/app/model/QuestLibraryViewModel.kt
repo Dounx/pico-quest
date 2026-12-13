@@ -559,12 +559,15 @@ class QuestLibraryViewModel(
                     detail = WorkingDetail.DecompilingAndPatching,
                 )
 
-                val patchedApk = withContext(Dispatchers.IO) {
+                val (patchedApk, manifestPackage) = withContext(Dispatchers.IO) {
                     val context = patcherContext!!
                     ensureActive()
                     FileInputStream(downloadedPackage.apkFile).use { input ->
                         context.prepare(input)
                     }
+                    val manifestPkg = runCatching { context.appPackage() }
+                        .getOrNull()
+                        ?.takeIf { it.isNotBlank() }
 
                     val foveationPrefs = FoveationPreferencesStore(dataDirectory).load()
                     val recommended = PatchStore.recommended().associate { patch ->
@@ -586,7 +589,9 @@ class QuestLibraryViewModel(
                         )
                     }
 
-                    val outputName = "${downloadedPackage.packageName}-${downloadedPackage.versionCode}-pico-space-pro.apk"
+                    val outputSlug = (manifestPkg ?: downloadedPackage.packageName.ifBlank { app.packageName })
+                        .ifBlank { "quest_${app.appId}" }
+                    val outputName = "$outputSlug-${downloadedPackage.versionCode}-pico-space-pro.apk"
                     val outputFile = File(patchedRoot, outputName)
                     postWorkingState(
                         stage = InstallStage.PATCHING,
@@ -599,15 +604,26 @@ class QuestLibraryViewModel(
                         context.export(output)
                     }
                     runCatching { downloadedPackage.apkFile.delete() }
-                    outputFile
+                    outputFile to manifestPkg
                 }
 
+                val effectivePackage = manifestPackage ?: downloadedPackage.packageName.ifBlank { app.packageName }
+                val resolvedObbFile = downloadedPackage.obbFile?.let { obb ->
+                    val syntheticName = "main.${downloadedPackage.versionCode.coerceAtLeast(1L)}.quest_${app.appId}.obb"
+                    if (effectivePackage.isNotBlank() && obb.name == syntheticName && obb.exists()) {
+                        withContext(Dispatchers.IO) {
+                            val renamed = File(obb.parentFile, "main.${downloadedPackage.versionCode.coerceAtLeast(1L)}.$effectivePackage.obb")
+                            if (obb.renameTo(renamed)) renamed else obb
+                        }
+                    } else {
+                        obb
+                    }
+                }
                 val extraObbFiles = buildList {
-                    downloadedPackage.obbFile?.let { add(it) }
+                    resolvedObbFile?.let { add(it) }
                     addAll(downloadedPackage.assetFiles)
                 }
 
-                val effectivePackage = downloadedPackage.packageName.ifBlank { app.packageName }
                 if (effectivePackage.isNotBlank() && accountSession === session) {
                     resolvedPackages[app.appId] = effectivePackage
                     if (app.packageName.isBlank()) {
@@ -623,7 +639,10 @@ class QuestLibraryViewModel(
                 triggerInstall(app.appId, patchedApk, extraObbFiles, effectivePackage, session)
             } catch (error: CancellationException) {
                 if (accountSession === session && appStates[app.appId] is AppInstallState.Working) {
-                    if (app.packageName.isNotBlank() && app.packageName in installedPackages) {
+                    val knownPackage = libraryApps.firstOrNull { it.appId == app.appId }?.packageName?.ifBlank { null }
+                        ?: resolvedPackages[app.appId]
+                        ?: app.packageName
+                    if (knownPackage.isNotBlank() && knownPackage in installedPackages) {
                         appStates[app.appId] = AppInstallState.Installed
                     } else {
                         appStates.remove(app.appId)
