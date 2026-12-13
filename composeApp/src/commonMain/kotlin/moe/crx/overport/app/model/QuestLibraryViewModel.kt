@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -237,7 +238,15 @@ class QuestLibraryViewModel(
     fun cancelDownload(appId: String) {
         activeJobs.remove(appId)?.cancel()
         if (appStates[appId] is AppInstallState.Working) {
-            appStates.remove(appId)
+            val isInstalled = libraryApps.firstOrNull { it.appId == appId }
+                ?.packageName
+                ?.takeIf { it.isNotBlank() }
+                ?.let { it in installedPackages } == true
+            if (isInstalled) {
+                appStates[appId] = AppInstallState.Installed
+            } else {
+                appStates.remove(appId)
+            }
         }
     }
 
@@ -444,20 +453,22 @@ class QuestLibraryViewModel(
                         context.checkout()
                     }
 
-                    storeClient.downloadQuestPackage(
-                        accessToken = session.accessToken,
-                        app = app,
-                        targetDirectory = downloadsRoot,
-                    ) { progress ->
-                        ensureActive()
-                        val mappedProgress = 0.1f + (progress.fraction * 0.55f)
-                        val percent = (progress.fraction * 100f).toInt()
-                        postWorkingState(
-                            stage = InstallStage.DOWNLOADING,
-                            progress = mappedProgress,
-                            detail = WorkingDetail.DownloadingFile(progress.currentFileName, percent),
-                            force = progress.fraction >= 1f,
-                        )
+                    runInterruptible {
+                        storeClient.downloadQuestPackage(
+                            accessToken = session.accessToken,
+                            app = app,
+                            targetDirectory = downloadsRoot,
+                        ) { progress ->
+                            ensureActive()
+                            val mappedProgress = 0.1f + (progress.fraction * 0.55f)
+                            val percent = (progress.fraction * 100f).toInt()
+                            postWorkingState(
+                                stage = InstallStage.DOWNLOADING,
+                                progress = mappedProgress,
+                                detail = WorkingDetail.DownloadingFile(progress.currentFileName, percent),
+                                force = progress.fraction >= 1f,
+                            )
+                        }
                     }
                 }
 
@@ -518,7 +529,11 @@ class QuestLibraryViewModel(
                 triggerInstall(app.appId, patchedApk, extraObbFiles, effectivePackage)
             } catch (error: CancellationException) {
                 if (accountSession != null && appStates[app.appId] is AppInstallState.Working) {
-                    appStates.remove(app.appId)
+                    if (app.packageName.isNotBlank() && app.packageName in installedPackages) {
+                        appStates[app.appId] = AppInstallState.Installed
+                    } else {
+                        appStates.remove(app.appId)
+                    }
                 }
                 throw error
             } catch (error: Throwable) {

@@ -186,7 +186,11 @@ fun AppUpdateDialog(
             }
         },
         dismissButton = {
-            if (state !is AppUpdateState.Downloading) {
+            if (state is AppUpdateState.Downloading) {
+                TextButton(onClick = { updateViewModel.cancelDownload() }) {
+                    Text(strings.actionCancel)
+                }
+            } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(onClick = { updateViewModel.skipCurrentUpdate() }) {
                         Text(strings.updateSkipVersion)

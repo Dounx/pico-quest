@@ -228,6 +228,7 @@ fun QuestLibraryScreen(
                                     coverBitmap = viewModel.coverBitmaps[app.appId],
                                     installState = viewModel.appStates[app.appId] ?: AppInstallState.Idle,
                                     onDownloadAndInstall = { viewModel.downloadPatchAndInstall(app) },
+                                    onCancelDownload = { viewModel.cancelDownload(app.appId) },
                                     onInstallReady = { viewModel.installReadyApp(app) },
                                     onLaunch = { viewModel.launchApp(app) },
                                 )
@@ -538,6 +539,7 @@ private fun QuestAppCard(
     coverBitmap: ImageBitmap?,
     installState: AppInstallState,
     onDownloadAndInstall: () -> Unit,
+    onCancelDownload: () -> Unit,
     onInstallReady: () -> Unit,
     onLaunch: () -> Unit,
 ) {
@@ -662,11 +664,23 @@ private fun QuestAppCard(
                         label = "questInstallProgress",
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stageLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stageLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onCancelDownload) {
+                                Text(strings.actionCancel)
+                            }
+                        }
                         LinearProgressIndicator(
                             progress = { animatedProgress },
                             modifier = Modifier.fillMaxWidth(),
@@ -701,9 +715,9 @@ private fun QuestAppCard(
                             modifier = Modifier.height(52.dp),
                             onClick = onDownloadAndInstall,
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null)
+                            Icon(Icons.Default.Refresh, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(strings.metaStatusInstalled)
+                            Text(strings.metaActionReinstall)
                         }
                     }
                 }

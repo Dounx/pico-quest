@@ -7,8 +7,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import moe.crx.overport.app.ApkInstallResult
@@ -63,6 +65,8 @@ class AppUpdateViewModel(
     }
 
     private val preferencesStore = UpdatePreferencesStore(dataDirectory)
+    private var checkJob: Job? = null
+    private var downloadJob: Job? = null
 
     var preferences by mutableStateOf(preferencesStore.load())
         private set
@@ -135,6 +139,7 @@ class AppUpdateViewModel(
         )
         preferencesStore.save(preferences)
         if (updateState !is AppUpdateState.Downloading) {
+            checkJob?.cancel()
             updateState = AppUpdateState.Idle
             checkForUpdates(userInitiated = false)
         }
@@ -148,24 +153,39 @@ class AppUpdateViewModel(
         showUpdateDialog = false
     }
 
+    fun cancelDownload() {
+        val downloading = updateState as? AppUpdateState.Downloading ?: return
+        downloadJob?.cancel()
+        downloadJob = null
+        updateState = AppUpdateState.Available(downloading.update)
+    }
+
     fun checkForUpdates(userInitiated: Boolean) {
-        if (updateState is AppUpdateState.Checking || updateState is AppUpdateState.Downloading) {
+        if (updateState is AppUpdateState.Downloading) {
             return
+        }
+        if (checkJob?.isActive == true) {
+            if (!userInitiated) {
+                return
+            }
+            checkJob?.cancel()
         }
         reconcilePendingLatestInstall()
         val activeChannel = preferences.channel
         val installedLatestId = preferences.installedLatestReleaseId
-        viewModelScope.launch {
+        checkJob = viewModelScope.launch {
             updateState = AppUpdateState.Checking
-            runCatching {
-                withContext(Dispatchers.IO) {
+            try {
+                val result = withContext(Dispatchers.IO) {
                     updateClient.checkForUpdate(
                         currentVersion = currentVersion,
                         channel = activeChannel,
                         installedLatestReleaseId = installedLatestId,
                     )
                 }
-            }.onSuccess { result ->
+                if (preferences.channel != activeChannel) {
+                    return@launch
+                }
                 when (result) {
                     is UpdateCheckResult.UpToDate -> {
                         updateState = AppUpdateState.UpToDate(result.currentVersion)
@@ -179,7 +199,12 @@ class AppUpdateViewModel(
                         }
                     }
                 }
-            }.onFailure { error ->
+            } catch (error: CancellationException) {
+                if (updateState is AppUpdateState.Checking) {
+                    updateState = AppUpdateState.Idle
+                }
+                throw error
+            } catch (error: Throwable) {
                 if (userInitiated) {
                     updateState = AppUpdateState.Error(UpdateErrorKind.CHECK_FAILED, error.message)
                 } else {
@@ -191,7 +216,7 @@ class AppUpdateViewModel(
 
     fun downloadAndInstallUpdate() {
         val update = availableUpdate() ?: return
-        if (updateState is AppUpdateState.Downloading) {
+        if (downloadJob?.isActive == true || updateState is AppUpdateState.Downloading) {
             return
         }
 
@@ -202,7 +227,7 @@ class AppUpdateViewModel(
             return
         }
 
-        viewModelScope.launch {
+        downloadJob = viewModelScope.launch {
             updateState = AppUpdateState.Downloading(
                 update = update,
                 progress = 0f,
@@ -215,7 +240,7 @@ class AppUpdateViewModel(
 
             try {
                 val updatesDir = File(dataDirectory, "updates")
-                val apkFile = withContext(Dispatchers.IO) {
+                val apkFile = runInterruptible(Dispatchers.IO) {
                     updateClient.downloadUpdateApk(update, updatesDir) { downloaded, total ->
                         ensureActive()
                         val fraction = if (total > 0L) {
@@ -243,9 +268,14 @@ class AppUpdateViewModel(
                 }
                 triggerInstall(update, apkFile)
             } catch (error: CancellationException) {
+                if (updateState is AppUpdateState.Downloading) {
+                    updateState = AppUpdateState.Available(update)
+                }
                 throw error
             } catch (error: Throwable) {
                 updateState = AppUpdateState.Error(UpdateErrorKind.DOWNLOAD_FAILED, error.message)
+            } finally {
+                downloadJob = null
             }
         }
     }

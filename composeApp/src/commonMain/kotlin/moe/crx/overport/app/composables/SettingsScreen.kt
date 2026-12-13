@@ -543,11 +543,23 @@ private fun AppUpdateSectionCard(
                         label = "settingsUpdateProgress",
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "${strings.updateDownloading} ${(state.progress * 100f).toInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "${strings.updateDownloading} ${(state.progress * 100f).toInt()}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            OutlinedButton(
+                                modifier = Modifier.height(38.dp),
+                                onClick = { updateViewModel.cancelDownload() },
+                            ) {
+                                Text(strings.actionCancel)
+                            }
+                        }
                         LinearProgressIndicator(
                             progress = { animatedProgress },
                             modifier = Modifier.fillMaxWidth(),

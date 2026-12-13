@@ -3,6 +3,7 @@ package moe.crx.overport.meta
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
@@ -65,6 +66,9 @@ class DefaultMetaBinaryDownloader(
                     FileOutputStream(tempFile).use { output ->
                         val buffer = ByteArray(65536)
                         while (true) {
+                            if (Thread.currentThread().isInterrupted) {
+                                throw InterruptedIOException("Binary download cancelled.")
+                            }
                             val read = input.read(buffer)
                             if (read < 0) {
                                 break
