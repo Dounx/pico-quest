@@ -30,3 +30,6 @@ actual fun ByteArray.decodeBitmapSampled(maxDimensionPx: Int): ImageBitmap? {
 actual fun screenWidthDp(): Dp {
     return (LocalWindowInfo.current.containerSize.width / LocalDensity.current.density).dp
 }
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit

@@ -138,7 +138,9 @@ class AndroidInputTracker(context: Context) : InputManager.InputDeviceListener {
         }
 
         if (command != null) {
-            commands.tryEmit(command)
+            if (event.repeatCount == 0) {
+                commands.tryEmit(command)
+            }
             return true
         }
         return false

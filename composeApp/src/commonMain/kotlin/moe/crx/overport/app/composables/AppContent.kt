@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import moe.crx.overport.app.LocalOverlayBackHandlerRegistry
 import moe.crx.overport.app.LocalPermissionSnapshot
 import moe.crx.overport.app.OverlayBackHandlerRegistry
+import moe.crx.overport.app.PlatformBackHandler
 import moe.crx.overport.app.PlatformPermissionSnapshot
 import moe.crx.overport.app.i18n.AppLanguageStore
 import moe.crx.overport.app.i18n.LocalAppLanguage
@@ -204,7 +205,11 @@ fun AppContent(
                     PicoInputCommand.NavigateBack -> {
                         when {
                             backHandlerRegistry.dispatchBack() -> Unit
-                            updateViewModel.showUpdateDialog -> updateViewModel.dismissDialog()
+                            updateDialogVisible -> {
+                                if (updateViewModel.updateState !is moe.crx.overport.app.model.AppUpdateState.Downloading) {
+                                    updateViewModel.dismissDialog()
+                                }
+                            }
                             libraryViewModel.activeSsoLogin != null -> libraryViewModel.cancelSsoLogin()
                             viewModel.isApkLoaded() && !viewModel.working -> scope.launch { viewModel.cancel() }
                             selectedTabIndex == 0 && libraryViewModel.searchQuery.isNotEmpty() -> {
@@ -228,6 +233,16 @@ fun AppContent(
                         }
                     }
                 }
+            }
+
+            val shouldHandleSystemBack = hasBlockingOverlay ||
+                viewModel.working ||
+                viewModel.isApkLoaded() ||
+                (selectedTabIndex == 0 && libraryViewModel.searchQuery.isNotEmpty()) ||
+                selectedTabIndex != 0
+
+            PlatformBackHandler(enabled = shouldHandleSystemBack) {
+                handleInputCommand(PicoInputCommand.NavigateBack)
             }
 
             LaunchedEffect(inputCommands) {

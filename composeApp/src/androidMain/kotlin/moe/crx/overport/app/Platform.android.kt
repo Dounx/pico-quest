@@ -2,6 +2,7 @@ package moe.crx.overport.app
 
 import android.graphics.BitmapFactory
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -41,4 +42,9 @@ actual fun ByteArray.decodeBitmapSampled(maxDimensionPx: Int): ImageBitmap? {
 @Composable
 actual fun screenWidthDp(): Dp {
     return LocalConfiguration.current.screenWidthDp.dp
+}
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    BackHandler(enabled = enabled, onBack = onBack)
 }

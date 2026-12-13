@@ -20,3 +20,6 @@ expect fun ByteArray.decodeBitmapSampled(maxDimensionPx: Int): ImageBitmap?
 
 @Composable
 expect fun screenWidthDp(): Dp
+
+@Composable
+expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
