@@ -1,6 +1,11 @@
 package moe.crx.overport.app.composables
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -14,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
@@ -41,10 +47,14 @@ fun ApplicationInfoContent(
     onConfirm: (Map<String, List<String>>) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
-    val enabledPatches = remember(applicationPackage) {
-        mutableStateMapOf(
-            *PatchStore.recommended().map { it.name to listOf<String>() }.toTypedArray()
-        )
+    val allPatches = remember { PatchStore.all() }
+    val enabledPatches = remember(applicationPackage, defaultFoveation.mode) {
+        val defaults = PatchStore.recommended()
+            .filterNot { patch ->
+                patch == PATCH_FOVEATED_RENDERING && defaultFoveation.mode == FoveatedRenderingMode.DISABLED
+            }
+            .map { it.name to listOf<String>() }
+        mutableStateMapOf(*defaults.toTypedArray())
     }
 
     var patchIconArgument by remember(applicationPackage) {
@@ -103,107 +113,130 @@ fun ApplicationInfoContent(
 
         Box(modifier = Modifier.weight(1f)) {
             LazyColumn(state = listState) {
-                items(PatchStore.all()) {
-                    ListItem(
-                        headlineContent = {
-                            Text(localizedPatch(it))
-                        },
-                        supportingContent = {
-                            if (!it.isRecommended) {
-                                Text(strings.useAtYourRisk)
-                            }
-                        },
-                        trailingContent = {
-                            Checkbox(
-                                checked = enabledPatches.containsKey(it.name),
-                                onCheckedChange = null,
-                            )
-                        },
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp, vertical = 3.dp)
-                            .picoSpatialInteractive(
-                                shape = RoundedCornerShape(14.dp),
-                                enableScale = false,
-                                onClick = { togglePatch(it) },
-                            )
-                    )
-                    if (PATCH_REPLACE_ICON_LABEL == it) {
-                        FadeVisibility(enabledPatches.containsKey(it.name)) {
-                            ListItem(
-                                headlineContent = {
-                                    Text(strings.replaceIconWithIcon)
-                                },
-                                trailingContent = {
-                                    RadioButton(patchIconArgument == "icon", {
-                                        patchIconArgument = "icon"
-                                    })
-                                },
-                                modifier = Modifier.padding(24.dp, 0.dp, 0.dp, 0.dp).clickable {
-                                    patchIconArgument = "icon"
+                items(allPatches, key = { it.name }) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        ListItem(
+                            headlineContent = {
+                                Text(localizedPatch(it))
+                            },
+                            supportingContent = {
+                                if (!it.isRecommended) {
+                                    Text(strings.useAtYourRisk)
                                 }
-                            )
-                        }
-                        FadeVisibility(enabledPatches.containsKey(it.name)) {
-                            ListItem(
-                                headlineContent = {
-                                    Text(strings.replaceIconWithCover)
-                                },
-                                trailingContent = {
-                                    RadioButton(patchIconArgument == "cover", {
-                                        patchIconArgument = "cover"
-                                    })
-                                },
-                                modifier = Modifier.padding(24.dp, 0.dp, 0.dp, 0.dp).clickable {
-                                    patchIconArgument = "cover"
-                                }
-                            )
-                        }
-                    }
-                    if (PATCH_FOVEATED_RENDERING == it) {
-                        FadeVisibility(enabledPatches.containsKey(it.name)) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 28.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            },
+                            trailingContent = {
+                                Checkbox(
+                                    checked = enabledPatches.containsKey(it.name),
+                                    onCheckedChange = null,
+                                )
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 3.dp)
+                                .picoSpatialInteractive(
+                                    shape = RoundedCornerShape(14.dp),
+                                    enableScale = false,
+                                    role = Role.Checkbox,
+                                    onClick = { togglePatch(it) },
+                                )
+                        )
+                        if (PATCH_REPLACE_ICON_LABEL == it) {
+                            AnimatedVisibility(
+                                visible = enabledPatches.containsKey(it.name),
+                                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                                exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
                             ) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    FilterChip(
-                                        selected = foveationConfig.mode == FoveatedRenderingMode.EYE_TRACKED,
-                                        onClick = {
-                                            foveationConfig = foveationConfig.copy(mode = FoveatedRenderingMode.EYE_TRACKED)
+                                Column {
+                                    ListItem(
+                                        headlineContent = {
+                                            Text(strings.replaceIconWithIcon)
                                         },
-                                        label = { Text(strings.foveationModeEyeTracked) },
+                                        trailingContent = {
+                                            RadioButton(
+                                                selected = patchIconArgument == "icon",
+                                                onClick = null,
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .padding(start = 28.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                                            .picoSpatialInteractive(
+                                                shape = RoundedCornerShape(12.dp),
+                                                enableScale = false,
+                                                role = Role.RadioButton,
+                                                onClick = { patchIconArgument = "icon" },
+                                            )
                                     )
-                                    FilterChip(
-                                        selected = foveationConfig.mode == FoveatedRenderingMode.FIXED,
-                                        onClick = {
-                                            foveationConfig = foveationConfig.copy(mode = FoveatedRenderingMode.FIXED)
+                                    ListItem(
+                                        headlineContent = {
+                                            Text(strings.replaceIconWithCover)
                                         },
-                                        label = { Text(strings.foveationModeFixed) },
+                                        trailingContent = {
+                                            RadioButton(
+                                                selected = patchIconArgument == "cover",
+                                                onClick = null,
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .padding(start = 28.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                                            .picoSpatialInteractive(
+                                                shape = RoundedCornerShape(12.dp),
+                                                enableScale = false,
+                                                role = Role.RadioButton,
+                                                onClick = { patchIconArgument = "cover" },
+                                            )
                                     )
                                 }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            }
+                        }
+                        if (PATCH_FOVEATED_RENDERING == it) {
+                            AnimatedVisibility(
+                                visible = enabledPatches.containsKey(it.name),
+                                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                                exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 28.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    FoveationLevel.entries.forEach { level ->
-                                        val label = when (level) {
-                                            FoveationLevel.LOW -> strings.foveationLevelLow
-                                            FoveationLevel.MEDIUM -> strings.foveationLevelMedium
-                                            FoveationLevel.HIGH -> strings.foveationLevelHigh
-                                            FoveationLevel.TOP_HIGH -> strings.foveationLevelTopHigh
-                                        }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
                                         FilterChip(
-                                            selected = foveationConfig.level == level,
+                                            selected = foveationConfig.mode == FoveatedRenderingMode.EYE_TRACKED,
                                             onClick = {
-                                                foveationConfig = foveationConfig.copy(level = level)
+                                                foveationConfig = foveationConfig.copy(mode = FoveatedRenderingMode.EYE_TRACKED)
                                             },
-                                            label = { Text(label) },
+                                            label = { Text(strings.foveationModeEyeTracked) },
                                         )
+                                        FilterChip(
+                                            selected = foveationConfig.mode == FoveatedRenderingMode.FIXED,
+                                            onClick = {
+                                                foveationConfig = foveationConfig.copy(mode = FoveatedRenderingMode.FIXED)
+                                            },
+                                            label = { Text(strings.foveationModeFixed) },
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        FoveationLevel.entries.forEach { level ->
+                                            val label = when (level) {
+                                                FoveationLevel.LOW -> strings.foveationLevelLow
+                                                FoveationLevel.MEDIUM -> strings.foveationLevelMedium
+                                                FoveationLevel.HIGH -> strings.foveationLevelHigh
+                                                FoveationLevel.TOP_HIGH -> strings.foveationLevelTopHigh
+                                            }
+                                            FilterChip(
+                                                selected = foveationConfig.level == level,
+                                                onClick = {
+                                                    foveationConfig = foveationConfig.copy(level = level)
+                                                },
+                                                label = { Text(label) },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -216,24 +249,29 @@ fun ApplicationInfoContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Button(
-                modifier = Modifier.weight(1f),
+            OutlinedButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
                 onClick = onCancel
             ) {
                 Text(strings.actionCancel)
             }
             Button(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
                 onClick = {
-                    if (enabledPatches.containsKey(PATCH_REPLACE_ICON_LABEL.name)) {
-                        enabledPatches[PATCH_REPLACE_ICON_LABEL.name] = listOf(patchIconArgument)
+                    val selected = enabledPatches.toMutableMap()
+                    if (selected.containsKey(PATCH_REPLACE_ICON_LABEL.name)) {
+                        selected[PATCH_REPLACE_ICON_LABEL.name] = listOf(patchIconArgument)
                     }
-                    if (enabledPatches.containsKey(PATCH_FOVEATED_RENDERING.name)) {
-                        enabledPatches[PATCH_FOVEATED_RENDERING.name] = foveationConfig.toPatchArgs()
+                    if (selected.containsKey(PATCH_FOVEATED_RENDERING.name)) {
+                        selected[PATCH_FOVEATED_RENDERING.name] = foveationConfig.toPatchArgs()
                     }
-                    onConfirm(enabledPatches)
+                    onConfirm(selected)
                 }
             ) {
                 Text(strings.actionConfirm)

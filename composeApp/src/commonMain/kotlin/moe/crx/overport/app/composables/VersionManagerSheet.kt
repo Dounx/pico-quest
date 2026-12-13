@@ -25,6 +25,7 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
     val backRegistry = LocalOverlayBackHandlerRegistry.current
     val currentOnCancel by rememberUpdatedState(onCancel)
     val scope = rememberCoroutineScope()
+    var selectionTriggered by remember { mutableStateOf(false) }
     var loadedReleases by remember {
         mutableStateOf<Pair<List<OverportRelease>, List<OverportRelease>>?>(null)
     }
@@ -92,6 +93,10 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
                 itemsIndexed(combinedReleases, key = { _, item -> item.version }) { index, release ->
                     val isInstalled = release.version in installedVersions
                     VersionListItem(release, index, isInstalled) {
+                        if (selectionTriggered) {
+                            return@VersionListItem
+                        }
+                        selectionTriggered = true
                         scope.launch {
                             sheetState.hide()
                         }.invokeOnCompletion {

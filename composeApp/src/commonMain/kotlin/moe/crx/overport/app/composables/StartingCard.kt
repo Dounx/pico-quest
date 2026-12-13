@@ -71,6 +71,7 @@ fun StartingCard(
                 shape = cardShape,
                 enabled = !showLoading,
                 enableScale = false,
+                showRestingBorder = false,
                 onClick = if (!showLoading) onCardClick else null,
             ),
         colors = CardDefaults.cardColors(

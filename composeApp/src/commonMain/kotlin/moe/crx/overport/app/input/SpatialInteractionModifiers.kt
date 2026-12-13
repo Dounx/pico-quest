@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -40,6 +41,7 @@ fun Modifier.picoSpatialInteractive(
     shape: Shape = RoundedCornerShape(20.dp),
     enabled: Boolean = true,
     enableScale: Boolean = true,
+    showRestingBorder: Boolean = true,
     role: Role = Role.Button,
     onClick: (() -> Unit)? = null,
 ): Modifier = composed {
@@ -68,7 +70,11 @@ fun Modifier.picoSpatialInteractive(
         label = "spatialScale",
     )
 
-    val restingBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val restingBorderColor = if (showRestingBorder) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    } else {
+        Color.Transparent
+    }
     val targetBorderColor = when {
         isActivePress -> MaterialTheme.colorScheme.primary
         enabled && isFocused -> MaterialTheme.colorScheme.primary
