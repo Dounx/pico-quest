@@ -60,26 +60,31 @@ class DefaultMetaBinaryDownloader(
             val totalBytes = connection.contentLengthLong.coerceAtLeast(0L)
             val tempFile = File(destination.parentFile, "${destination.name}.part")
             var downloaded = 0L
-            connection.inputStream.use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    val buffer = ByteArray(65536)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) {
-                            break
+            try {
+                connection.inputStream.use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(65536)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) {
+                                break
+                            }
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            onBytesRead(downloaded, totalBytes)
                         }
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        onBytesRead(downloaded, totalBytes)
                     }
                 }
-            }
-            if (destination.exists()) {
-                destination.delete()
-            }
-            if (!tempFile.renameTo(destination)) {
-                tempFile.copyTo(destination, overwrite = true)
+                if (destination.exists()) {
+                    destination.delete()
+                }
+                if (!tempFile.renameTo(destination)) {
+                    tempFile.copyTo(destination, overwrite = true)
+                    tempFile.delete()
+                }
+            } catch (t: Throwable) {
                 tempFile.delete()
+                throw t
             }
         } finally {
             connection.disconnect()
@@ -212,37 +217,82 @@ class MetaStoreClient(
         val apkName = "${packageSlug}-${resolved.versionCode.coerceAtLeast(1L)}.apk"
         val apkFile = File(targetDirectory, apkName)
 
-        val apkUrl = buildBinaryDownloadUrl(resolved.latestBinaryId, accessToken)
-        downloader.downloadFile(apkUrl, apkFile) { downloaded, total ->
-            val effectiveTotal = if (total > 0L) total else resolved.binarySizeBytes
-            onProgress(DownloadProgress(downloaded, effectiveTotal, apkName))
-        }
-
         val obbDirectory = File(targetDirectory, "obb/$packageSlug")
-        var downloadedObb: File? = null
-        val obbId = resolved.obbBinaryId
-        if (!obbId.isNullOrBlank()) {
-            val obbName = resolved.obbFileName?.takeIf { it.isNotBlank() }
+        val obbId = resolved.obbBinaryId?.takeIf { it.isNotBlank() }
+        val obbName = obbId?.let {
+            resolved.obbFileName?.takeIf { name -> name.isNotBlank() }
                 ?: "main.${resolved.versionCode.coerceAtLeast(1L)}.$packageSlug.obb"
-            val obbTarget = File(obbDirectory, obbName)
-            val obbUrl = buildBinaryDownloadUrl(obbId, accessToken)
-            downloader.downloadFile(obbUrl, obbTarget) { downloaded, total ->
-                val effectiveTotal = if (total > 0L) total else resolved.obbSizeBytes
-                onProgress(DownloadProgress(downloaded, effectiveTotal, obbName))
-            }
-            downloadedObb = obbTarget
+        }
+        val requiredAssets = resolved.assetFiles.filter {
+            it.isRequired && (it.uri.isNotBlank() || it.id.isNotBlank())
         }
 
-        val downloadedAssets = mutableListOf<File>()
-        resolved.assetFiles.filter { it.isRequired && (it.uri.isNotBlank() || it.id.isNotBlank()) }.forEach { asset ->
-            val fileName = asset.fileName.ifBlank { "${asset.id}.asset" }
-            val assetTarget = File(obbDirectory, fileName)
-            val assetUrl = asset.uri.ifBlank { buildBinaryDownloadUrl(asset.id, accessToken) }
-            downloader.downloadFile(assetUrl, assetTarget) { downloaded, total ->
-                val effectiveTotal = if (total > 0L) total else asset.sizeBytes
-                onProgress(DownloadProgress(downloaded, effectiveTotal, fileName))
+        data class PlannedDownload(
+            val url: String,
+            val target: File,
+            val displayName: String,
+            val expectedBytes: Long,
+        )
+
+        val plannedDownloads = buildList {
+            add(
+                PlannedDownload(
+                    url = buildBinaryDownloadUrl(resolved.latestBinaryId, accessToken),
+                    target = apkFile,
+                    displayName = apkName,
+                    expectedBytes = resolved.binarySizeBytes.coerceAtLeast(0L),
+                )
+            )
+            if (obbId != null && obbName != null) {
+                add(
+                    PlannedDownload(
+                        url = buildBinaryDownloadUrl(obbId, accessToken),
+                        target = File(obbDirectory, obbName),
+                        displayName = obbName,
+                        expectedBytes = resolved.obbSizeBytes.coerceAtLeast(0L),
+                    )
+                )
             }
-            downloadedAssets.add(assetTarget)
+            requiredAssets.forEach { asset ->
+                val fileName = asset.fileName.ifBlank { "${asset.id}.asset" }
+                add(
+                    PlannedDownload(
+                        url = asset.uri.ifBlank { buildBinaryDownloadUrl(asset.id, accessToken) },
+                        target = File(obbDirectory, fileName),
+                        displayName = fileName,
+                        expectedBytes = asset.sizeBytes.coerceAtLeast(0L),
+                    )
+                )
+            }
+        }
+
+        var completedBytes = 0L
+        var remainingExpectedBytes = plannedDownloads.sumOf { it.expectedBytes }
+
+        plannedDownloads.forEach { item ->
+            remainingExpectedBytes = (remainingExpectedBytes - item.expectedBytes).coerceAtLeast(0L)
+            var lastFileDownloaded = 0L
+            downloader.downloadFile(item.url, item.target) { downloaded, reportedTotal ->
+                lastFileDownloaded = downloaded
+                val effectiveFileTotal = maxOf(
+                    downloaded,
+                    if (reportedTotal > 0L) reportedTotal else item.expectedBytes,
+                )
+                val aggregateDownloaded = completedBytes + downloaded
+                val aggregateTotal = maxOf(
+                    aggregateDownloaded,
+                    completedBytes + effectiveFileTotal + remainingExpectedBytes,
+                )
+                onProgress(DownloadProgress(aggregateDownloaded, aggregateTotal, item.displayName))
+            }
+            val actualSize = item.target.length().takeIf { it > 0L } ?: lastFileDownloaded
+            completedBytes += actualSize
+        }
+
+        val downloadedObb = if (obbId != null && obbName != null) File(obbDirectory, obbName) else null
+        val downloadedAssets = requiredAssets.map { asset ->
+            val fileName = asset.fileName.ifBlank { "${asset.id}.asset" }
+            File(obbDirectory, fileName)
         }
 
         return DownloadedQuestPackage(

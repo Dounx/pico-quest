@@ -154,6 +154,18 @@ class AndroidPlatformAppBridge(
         }
     }
 
+    override fun currentAppUpdateTimeMillis(): Long {
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            info.lastUpdateTime
+        }.getOrDefault(0L)
+    }
+
     override fun openExternalUrl(url: String) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

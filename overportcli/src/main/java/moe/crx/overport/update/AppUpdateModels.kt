@@ -72,4 +72,6 @@ data class UpdatePreferences(
     val channel: UpdateChannel = UpdateChannel.STABLE,
     val skippedVersion: String = "",
     val installedLatestReleaseId: String = "",
+    val pendingLatestReleaseId: String = "",
+    val pendingLatestBaselineUpdateTime: Long = 0L,
 )

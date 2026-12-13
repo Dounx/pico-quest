@@ -54,6 +54,7 @@ interface PlatformAppBridge {
     fun openUnknownSourcesSettings()
     fun isEyeTrackingPermissionGranted(): Boolean
     fun requestEyeTrackingPermission()
+    fun currentAppUpdateTimeMillis(): Long = 0L
     fun openExternalUrl(url: String)
 }
 

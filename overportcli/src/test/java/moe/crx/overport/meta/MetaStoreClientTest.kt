@@ -212,5 +212,8 @@ class MetaStoreClientTest {
         assertTrue(downloadedUrls[1].contains("id=obb_bs_1"))
         assertEquals("https://cdn.example/pack1.dat", downloadedUrls[2])
         assertEquals(3, progressEvents.size)
+        assertTrue(progressEvents[0].fraction < progressEvents[1].fraction)
+        assertTrue(progressEvents[1].fraction < progressEvents[2].fraction)
+        assertEquals(1.0f, progressEvents.last().fraction, 0.001f)
     }
 }

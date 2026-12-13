@@ -76,8 +76,27 @@ class AppUpdateViewModel(
     val currentVersion: String = VersionManager.VERSION
 
     init {
+        reconcilePendingLatestInstall()
         if (preferences.autoCheckOnStartup) {
             checkForUpdates(userInitiated = false)
+        }
+    }
+
+    private fun reconcilePendingLatestInstall() {
+        val pendingId = preferences.pendingLatestReleaseId
+        if (pendingId.isBlank()) {
+            return
+        }
+        val currentUpdateTime = platformBridge.currentAppUpdateTimeMillis()
+        if (currentUpdateTime > preferences.pendingLatestBaselineUpdateTime &&
+            preferences.pendingLatestBaselineUpdateTime > 0L
+        ) {
+            preferences = preferences.copy(
+                installedLatestReleaseId = pendingId,
+                pendingLatestReleaseId = "",
+                pendingLatestBaselineUpdateTime = 0L,
+            )
+            preferencesStore.save(preferences)
         }
     }
 
@@ -133,6 +152,7 @@ class AppUpdateViewModel(
         if (updateState is AppUpdateState.Checking || updateState is AppUpdateState.Downloading) {
             return
         }
+        reconcilePendingLatestInstall()
         val activeChannel = preferences.channel
         val installedLatestId = preferences.installedLatestReleaseId
         viewModelScope.launch {
@@ -246,7 +266,10 @@ class AppUpdateViewModel(
         when (val result = platformBridge.installPatchedApk(apkFile, emptyList(), SELF_PACKAGE_NAME)) {
             ApkInstallResult.LaunchedInstaller -> {
                 if (update.channel == UpdateChannel.LATEST && update.releaseId.isNotBlank()) {
-                    preferences = preferences.copy(installedLatestReleaseId = update.releaseId)
+                    preferences = preferences.copy(
+                        pendingLatestReleaseId = update.releaseId,
+                        pendingLatestBaselineUpdateTime = platformBridge.currentAppUpdateTimeMillis(),
+                    )
                     preferencesStore.save(preferences)
                 }
                 updateState = AppUpdateState.ReadyToInstall(

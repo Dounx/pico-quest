@@ -157,11 +157,17 @@ class AppUpdateClientTest {
             isPrerelease = true,
         )
 
+        val updatesDir = tempDir.resolve("updates").apply { mkdirs() }
+        val staleApk = File(updatesDir, "PicoQuest-old.apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val stalePart = File(updatesDir, "PicoQuest-broken.apk.part").apply { writeBytes(byteArrayOf(4, 5)) }
+
         var lastDownloaded = 0L
-        val downloaded = client.downloadUpdateApk(update, tempDir.resolve("updates")) { dl, _ ->
+        val downloaded = client.downloadUpdateApk(update, updatesDir) { dl, _ ->
             lastDownloaded = dl
         }
         assertTrue(downloaded.isFile)
+        assertFalse(staleApk.exists())
+        assertFalse(stalePart.exists())
         assertEquals("PicoQuest-latest-pico-space-pro.apk", downloaded.name)
         assertEquals(4L, lastDownloaded)
 

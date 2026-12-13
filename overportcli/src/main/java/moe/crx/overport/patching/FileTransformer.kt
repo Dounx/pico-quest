@@ -43,27 +43,34 @@ class FileTransformer(val file: File) {
 
     fun replaceHex(input: String, output: String) {
         val bytes = file.readBytes()
-        val inputBytes = input.split(' ')
-        val outputBytes = output.split(' ')
+        val inputTokens = input.trim().split(' ').filter { it.isNotEmpty() }
+        val outputTokens = output.trim().split(' ').filter { it.isNotEmpty() }
+        check(inputTokens.size == outputTokens.size)
+        if (inputTokens.isEmpty() || bytes.size < inputTokens.size) {
+            return
+        }
+
+        val patternLen = inputTokens.size
+        val inputPattern = IntArray(patternLen) { index ->
+            val token = inputTokens[index]
+            if (token == "??") -1 else token.toInt(16)
+        }
+        val outputPattern = IntArray(patternLen) { index ->
+            val token = outputTokens[index]
+            if (token == "??") -1 else token.toInt(16)
+        }
+
         var startIndex = -1
-
-        check(inputBytes.size == outputBytes.size)
-
-        for (i in 0..<bytes.size - inputBytes.size + 1) {
+        val maxStart = bytes.size - patternLen
+        for (i in 0..maxStart) {
             var matches = true
-
-            for (j in i..<bytes.size) {
-                val checkIndex = j - i
-                if (checkIndex >= inputBytes.size) {
-                    break
-                }
-
-                if (inputBytes[checkIndex] != "??" && bytes[j].toUByte() != inputBytes[checkIndex].toUByte(16)) {
+            for (k in 0 until patternLen) {
+                val expected = inputPattern[k]
+                if (expected != -1 && (bytes[i + k].toInt() and 0xFF) != expected) {
                     matches = false
                     break
                 }
             }
-
             if (matches) {
                 startIndex = i
             }
@@ -73,11 +80,12 @@ class FileTransformer(val file: File) {
             return
         }
 
-        for (i in 0..<inputBytes.size) {
-            if (outputBytes[i] != "??") {
-                bytes[i + startIndex] = outputBytes[i].toUByte(16).toByte()
-            } else if (inputBytes[i] != "??") {
-                bytes[i + startIndex] = inputBytes[i].toUByte(16).toByte()
+        for (k in 0 until patternLen) {
+            val replacement = outputPattern[k]
+            if (replacement != -1) {
+                bytes[startIndex + k] = replacement.toByte()
+            } else if (inputPattern[k] != -1) {
+                bytes[startIndex + k] = inputPattern[k].toByte()
             }
         }
 

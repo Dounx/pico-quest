@@ -103,6 +103,15 @@ class AppUpdateClient(
         val fileName = update.apkAssetName?.takeIf { it.endsWith(".apk", ignoreCase = true) }
             ?: "PicoQuest-${update.version}.apk"
         val destination = File(updatesDirectory, fileName)
+        updatesDirectory.listFiles()?.forEach { existing ->
+            if (existing.isFile &&
+                existing.name != fileName &&
+                (existing.name.endsWith(".apk", ignoreCase = true) ||
+                    existing.name.endsWith(".part", ignoreCase = true))
+            ) {
+                existing.delete()
+            }
+        }
         downloader.downloadFile(downloadUrl, destination) { downloaded, total ->
             val effectiveTotal = if (total > 0L) total else update.apkSizeBytes
             onProgress(downloaded, effectiveTotal)

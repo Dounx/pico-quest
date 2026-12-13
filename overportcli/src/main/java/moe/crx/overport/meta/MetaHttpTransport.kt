@@ -34,24 +34,27 @@ class DefaultMetaHttpTransport(
         headers: Map<String, String>,
     ): MetaHttpResponse {
         val connection = URI(url).toURL().openConnection() as HttpURLConnection
-        connection.requestMethod = "POST"
-        connection.connectTimeout = connectTimeoutMs
-        connection.readTimeout = readTimeoutMs
-        connection.doOutput = true
-        connection.setRequestProperty("Content-Type", contentType)
-        connection.setRequestProperty("User-Agent", "OculusGraphQLApiLib/1.0")
-        headers.forEach { (key, value) ->
-            connection.setRequestProperty(key, value)
-        }
+        return try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = connectTimeoutMs
+            connection.readTimeout = readTimeoutMs
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", contentType)
+            connection.setRequestProperty("User-Agent", "OculusGraphQLApiLib/1.0")
+            headers.forEach { (key, value) ->
+                connection.setRequestProperty(key, value)
+            }
 
-        OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { writer ->
-            writer.write(body)
-        }
+            OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { writer ->
+                writer.write(body)
+            }
 
-        val status = connection.responseCode
-        val stream = if (status in 200..299) connection.inputStream else (connection.errorStream ?: connection.inputStream)
-        val responseBody = stream?.use { it.readBytes().toString(StandardCharsets.UTF_8) } ?: ""
-        connection.disconnect()
-        return MetaHttpResponse(status, responseBody)
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else (connection.errorStream ?: connection.inputStream)
+            val responseBody = stream?.use { it.readBytes().toString(StandardCharsets.UTF_8) } ?: ""
+            MetaHttpResponse(status, responseBody)
+        } finally {
+            connection.disconnect()
+        }
     }
 }
