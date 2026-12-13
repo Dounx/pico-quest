@@ -111,9 +111,10 @@ fun ApplicationInfoContent(
                             }
                         },
                         trailingContent = {
-                            Checkbox(enabledPatches.containsKey(it.name), { _ ->
-                                togglePatch(it)
-                            })
+                            Checkbox(
+                                checked = enabledPatches.containsKey(it.name),
+                                onCheckedChange = null,
+                            )
                         },
                         modifier = Modifier
                             .padding(horizontal = 12.dp, vertical = 3.dp)

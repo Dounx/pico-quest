@@ -524,14 +524,6 @@ private fun QuestAppCard(
     onLaunch: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    val primaryCardAction: (() -> Unit)? = when (installState) {
-        is AppInstallState.Working -> null
-        AppInstallState.Installed -> onLaunch
-        is AppInstallState.ReadyToInstall -> onInstallReady
-        is AppInstallState.Exported -> onDownloadAndInstall
-        is AppInstallState.Failed -> onDownloadAndInstall
-        AppInstallState.Idle -> onDownloadAndInstall
-    }
 
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -542,8 +534,8 @@ private fun QuestAppCard(
             .fillMaxWidth()
             .picoSpatialInteractive(
                 shape = RoundedCornerShape(22.dp),
-                enabled = primaryCardAction != null,
-                onClick = primaryCardAction,
+                enabled = installState !is AppInstallState.Working,
+                onClick = null,
             ),
     ) {
         Column(

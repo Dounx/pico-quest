@@ -1,15 +1,18 @@
 package moe.crx.overport.app.input
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
@@ -17,9 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -38,68 +40,88 @@ fun Modifier.picoSpatialInteractive(
     shape: Shape = RoundedCornerShape(20.dp),
     enabled: Boolean = true,
     enableScale: Boolean = true,
+    role: Role = Role.Button,
     onClick: (() -> Unit)? = null,
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
     val inputMode = LocalPicoInputMode.current
 
     val isHighlighted = enabled && (isHovered || isFocused)
+    val isActivePress = enabled && isPressed && onClick != null
     val targetScale = when {
-        !enableScale || !isHighlighted -> 1.0f
+        !enableScale -> 1.0f
+        isActivePress -> 0.975f
+        !isHighlighted -> 1.0f
         inputMode == PicoInputMode.EYE_HAND -> 1.028f
         else -> 1.018f
     }
     val animatedScale by animateFloatAsState(
         targetValue = targetScale,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "spatialScale",
     )
 
-    val highlightColor = when {
-        isFocused -> MaterialTheme.colorScheme.primary
-        isHovered -> MaterialTheme.colorScheme.secondary
-        else -> Color.Transparent
+    val restingBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val targetBorderColor = when {
+        isActivePress -> MaterialTheme.colorScheme.primary
+        enabled && isFocused -> MaterialTheme.colorScheme.primary
+        enabled && isHovered -> MaterialTheme.colorScheme.secondary
+        else -> restingBorderColor
     }
     val borderColor by animateColorAsState(
-        targetValue = highlightColor,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = targetBorderColor,
+        animationSpec = tween(durationMillis = 160),
+        label = "spatialBorderColor",
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (isHighlighted || isActivePress) 2.dp else 1.dp,
+        animationSpec = tween(durationMillis = 160),
+        label = "spatialBorderWidth",
     )
 
-    val base = this
-        .scale(animatedScale)
+    val visualBase = this
+        .graphicsLayer {
+            scaleX = animatedScale
+            scaleY = animatedScale
+        }
         .clip(shape)
         .border(
-            width = if (isHighlighted) 2.5.dp else 1.dp,
-            color = if (isHighlighted) borderColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+            width = borderWidth,
+            color = borderColor,
             shape = shape,
         )
         .hoverable(interactionSource = interactionSource, enabled = enabled)
-        .focusable(enabled = enabled, interactionSource = interactionSource)
-        .onKeyEvent { event ->
-            if (enabled && onClick != null && event.type == KeyEventType.KeyUp && isActivationKey(event.key)) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-                true
-            } else {
-                false
-            }
-        }
 
     if (onClick != null) {
-        base.clickable(
-            enabled = enabled,
-            interactionSource = interactionSource,
-            indication = null,
-            role = Role.Button,
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            },
-        )
+        visualBase
+            .onKeyEvent { event ->
+                if (enabled && event.type == KeyEventType.KeyUp && isControllerActivationKey(event.key)) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                role = role,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            )
     } else {
-        base
+        visualBase
     }
 }
 
@@ -119,12 +141,8 @@ fun Modifier.picoGlobalShortcuts(
     }
 }
 
-private fun isActivationKey(key: Key): Boolean {
-    return key == Key.Enter ||
-        key == Key.NumPadEnter ||
-        key == Key.Spacebar ||
-        key == Key.DirectionCenter ||
-        key == Key.ButtonA
+private fun isControllerActivationKey(key: Key): Boolean {
+    return key == Key.ButtonA
 }
 
 private fun mapKeyEventToCommand(event: KeyEvent, isTextInputFocused: Boolean): PicoInputCommand? {
