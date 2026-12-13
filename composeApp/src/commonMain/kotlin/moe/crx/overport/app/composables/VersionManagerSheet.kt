@@ -19,21 +19,27 @@ import moe.crx.overport.versions.OverportRelease
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, onCancel: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
-    var available by remember { mutableStateOf<List<OverportRelease>?>(null) }
+    var loadedReleases by remember {
+        mutableStateOf<Pair<List<OverportRelease>, List<OverportRelease>>?>(null)
+    }
 
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            available = viewModel.versionManager.available()
+    LaunchedEffect(viewModel.versionManager) {
+        loadedReleases = withContext(Dispatchers.IO) {
+            val available = viewModel.versionManager.available()
+            val installed = viewModel.versionManager.installed()
+            available to installed
         }
     }
 
     ModalBottomSheet(
         onDismissRequest = { onCancel() },
+        sheetState = sheetState,
     ) {
-        if (available == null) {
+        val releasesPair = loadedReleases
+        if (releasesPair == null) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(240.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -44,35 +50,41 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
             return@ModalBottomSheet
         }
 
-        val available = available ?: listOf()
-        val installed = viewModel.versionManager.installed()
-        val noMoreAvailable = installed.filter { rel -> available.firstOrNull { rel.version == it.version } == null }
+        val (available, installed) = releasesPair
+        val installedVersions = remember(installed) { installed.mapTo(mutableSetOf()) { it.version } }
+        val combinedReleases = remember(available, installed) {
+            val availableVersions = available.mapTo(mutableSetOf()) { it.version }
+            available + installed.filter { it.version !in availableVersions }
+        }
 
         Text(
             text = strings.selectVersionTitle,
-            modifier = Modifier.padding(16.dp),
-            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.headlineSmall,
         )
 
-        if (available.isEmpty() && installed.isEmpty()) {
+        if (combinedReleases.isEmpty()) {
             Text(
                 text = strings.youHaveNoVersions,
-                modifier = Modifier.padding(16.dp, 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
                 textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(16.dp, 0.dp),
-        ) {
-            itemsIndexed(available + noMoreAvailable) { index, release ->
-                val isInstalled = installed.firstOrNull { it.version == release.version } != null
-                VersionListItem(release, index, isInstalled) {
-                    scope.launch {
-                        sheetState.hide()
-                    }.invokeOnCompletion {
-                        onSelected(release.version)
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            ) {
+                itemsIndexed(combinedReleases, key = { _, item -> item.version }) { index, release ->
+                    val isInstalled = release.version in installedVersions
+                    VersionListItem(release, index, isInstalled) {
+                        scope.launch {
+                            sheetState.hide()
+                        }.invokeOnCompletion {
+                            onSelected(release.version)
+                        }
                     }
                 }
             }
