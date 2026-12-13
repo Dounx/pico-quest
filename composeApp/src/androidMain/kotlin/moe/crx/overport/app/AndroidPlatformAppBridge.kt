@@ -97,13 +97,31 @@ class AndroidPlatformAppBridge(
         }
     }
 
+    override fun stageObbFiles(obbFiles: List<File>, packageName: String): String? {
+        if (obbFiles.isEmpty() || packageName.isBlank()) {
+            return null
+        }
+        val obbRoot = context.obbDir?.parentFile
+            ?: return "External OBB storage directory is unavailable."
+        val targetDir = File(obbRoot, packageName)
+        return runCatching {
+            if (!targetDir.exists() && !targetDir.mkdirs()) {
+                return "Unable to create OBB directory: ${targetDir.absolutePath}"
+            }
+            obbFiles.forEach { file ->
+                if (file.isFile) {
+                    file.copyTo(File(targetDir, file.name), overwrite = true)
+                }
+            }
+            null
+        }.getOrElse { error ->
+            error.message ?: "Failed to copy OBB data files."
+        }
+    }
+
     override fun installPatchedApk(apkFile: File, obbFiles: List<File>, packageName: String): ApkInstallResult {
         if (!apkFile.exists()) {
             return ApkInstallResult.Failed("Patched APK file does not exist.")
-        }
-
-        if (obbFiles.isNotEmpty() && packageName.isNotBlank()) {
-            stageObbFiles(obbFiles, packageName)
         }
 
         if (!canRequestPackageInstalls()) {
@@ -132,19 +150,6 @@ class AndroidPlatformAppBridge(
         }
         runCatching {
             context.startActivity(intent)
-        }
-    }
-
-    private fun stageObbFiles(obbFiles: List<File>, packageName: String) {
-        val obbRoot = context.obbDir?.parentFile ?: return
-        val targetDir = File(obbRoot, packageName)
-        runCatching {
-            targetDir.mkdirs()
-            obbFiles.forEach { file ->
-                if (file.isFile) {
-                    file.copyTo(File(targetDir, file.name), overwrite = true)
-                }
-            }
         }
     }
 

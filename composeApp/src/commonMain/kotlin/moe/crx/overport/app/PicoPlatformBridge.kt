@@ -17,6 +17,7 @@ interface PlatformAppBridge {
 
     fun isPackageInstalled(packageName: String): Boolean
     fun launchInstalledPackage(packageName: String): Boolean
+    fun stageObbFiles(obbFiles: List<File>, packageName: String): String? = null
     fun installPatchedApk(apkFile: File, obbFiles: List<File>, packageName: String): ApkInstallResult
     fun canRequestPackageInstalls(): Boolean
     fun openUnknownSourcesSettings()

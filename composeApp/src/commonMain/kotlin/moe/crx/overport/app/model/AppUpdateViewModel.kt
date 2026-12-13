@@ -5,9 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import moe.crx.overport.app.ApkInstallResult
 import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.update.AppUpdateClient
@@ -178,26 +181,41 @@ class AppUpdateViewModel(
                 totalBytes = update.apkSizeBytes,
             )
 
-            runCatching {
+            var lastEmitMs = 0L
+            var lastProgress = -1f
+
+            try {
                 val updatesDir = File(dataDirectory, "updates")
-                withContext(Dispatchers.IO) {
+                val apkFile = withContext(Dispatchers.IO) {
                     updateClient.downloadUpdateApk(update, updatesDir) { downloaded, total ->
+                        ensureActive()
                         val fraction = if (total > 0L) {
                             (downloaded.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
                         } else {
                             0f
                         }
-                        updateState = AppUpdateState.Downloading(
-                            update = update,
-                            progress = fraction,
-                            downloadedBytes = downloaded,
-                            totalBytes = total,
-                        )
+                        val now = System.currentTimeMillis()
+                        val isComplete = total > 0L && downloaded >= total
+                        if (isComplete || now - lastEmitMs >= 100L || abs(fraction - lastProgress) >= 0.01f) {
+                            lastEmitMs = now
+                            lastProgress = fraction
+                            viewModelScope.launch(Dispatchers.Main.immediate) {
+                                if (updateState is AppUpdateState.Downloading) {
+                                    updateState = AppUpdateState.Downloading(
+                                        update = update,
+                                        progress = fraction,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = total,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-            }.onSuccess { apkFile ->
                 triggerInstall(update, apkFile)
-            }.onFailure { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
                 updateState = AppUpdateState.Error(error.message ?: "Failed to download update.")
             }
         }

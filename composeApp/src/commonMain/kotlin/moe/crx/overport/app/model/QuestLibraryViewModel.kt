@@ -7,9 +7,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import moe.crx.overport.app.ApkInstallResult
 import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.app.decodeBitmap
@@ -66,6 +73,8 @@ class QuestLibraryViewModel(
     private val storeClient: MetaStoreClient = MetaStoreClient(),
 ) : ViewModel() {
     private val sessionStore = MetaSessionStore(dataDirectory)
+    private val activeJobs = mutableMapOf<String, Job>()
+    private val runtimeCheckoutMutex = Mutex()
 
     var accountSession by mutableStateOf<MetaAccountSession?>(null)
         private set
@@ -187,13 +196,28 @@ class QuestLibraryViewModel(
         }
     }
 
+    fun cancelDownload(appId: String) {
+        activeJobs.remove(appId)?.cancel()
+        if (appStates[appId] is AppInstallState.Working) {
+            appStates.remove(appId)
+        }
+    }
+
     fun signOut() {
+        activeJobs.values.forEach { it.cancel() }
+        activeJobs.clear()
         sessionStore.clear()
         accountSession = null
         activeSsoLogin = null
         libraryApps = emptyList()
         libraryError = null
         appStates.clear()
+    }
+
+    override fun onCleared() {
+        activeJobs.values.forEach { it.cancel() }
+        activeJobs.clear()
+        super.onCleared()
     }
 
     fun refreshLibrary() {
@@ -273,12 +297,40 @@ class QuestLibraryViewModel(
 
     fun downloadPatchAndInstall(app: QuestLibraryApp) {
         val session = accountSession ?: return
-        if (appStates[app.appId] is AppInstallState.Working) {
+        if (activeJobs[app.appId]?.isActive == true || appStates[app.appId] is AppInstallState.Working) {
             return
         }
 
-        viewModelScope.launch {
+        val sanitizedNamespace = "quest_${app.appId.replace(Regex("[^A-Za-z0-9._-]"), "_")}"
+        var jobRef: Job? = null
+        val job = viewModelScope.launch {
             var patcherContext: PatcherContext? = null
+            var lastProgressEmitMs = 0L
+            var lastProgressValue = -1f
+
+            fun postWorkingState(
+                stage: InstallStage,
+                progress: Float,
+                detail: String,
+                force: Boolean = false,
+            ) {
+                val now = System.currentTimeMillis()
+                if (!force && now - lastProgressEmitMs < 100L && abs(progress - lastProgressValue) < 0.01f) {
+                    return
+                }
+                lastProgressEmitMs = now
+                lastProgressValue = progress
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (activeJobs[app.appId] === jobRef && jobRef?.isActive == true) {
+                        appStates[app.appId] = AppInstallState.Working(
+                            stage = stage,
+                            progress = progress,
+                            detail = detail,
+                        )
+                    }
+                }
+            }
+
             try {
                 appStates[app.appId] = AppInstallState.Working(
                     stage = InstallStage.PREPARING_RUNTIME,
@@ -291,25 +343,32 @@ class QuestLibraryViewModel(
                 patchedRoot.mkdirs()
 
                 val downloadedPackage = withContext(Dispatchers.IO) {
-                    patcherContext = PatcherContext(
+                    val context = PatcherContext(
                         overportVersion = "latest",
                         patcherDirectory = dataDirectory,
                         inputFileName = "${app.packageName.ifBlank { app.appId }}.apk",
                         nameFormat = "",
+                        namespace = sanitizedNamespace,
                     )
-                    patcherContext!!.checkout()
+                    patcherContext = context
+                    runtimeCheckoutMutex.withLock {
+                        ensureActive()
+                        context.checkout()
+                    }
 
                     storeClient.downloadQuestPackage(
                         accessToken = session.accessToken,
                         app = app,
                         targetDirectory = downloadsRoot,
                     ) { progress ->
+                        ensureActive()
                         val mappedProgress = 0.1f + (progress.fraction * 0.55f)
                         val percent = (progress.fraction * 100f).toInt()
-                        appStates[app.appId] = AppInstallState.Working(
+                        postWorkingState(
                             stage = InstallStage.DOWNLOADING,
                             progress = mappedProgress,
                             detail = "${progress.currentFileName} ($percent%)",
+                            force = progress.fraction >= 1f,
                         )
                     }
                 }
@@ -322,6 +381,7 @@ class QuestLibraryViewModel(
 
                 val patchedApk = withContext(Dispatchers.IO) {
                     val context = patcherContext!!
+                    ensureActive()
                     FileInputStream(downloadedPackage.apkFile).use { input ->
                         context.prepare(input)
                     }
@@ -336,21 +396,25 @@ class QuestLibraryViewModel(
                     }
                     val totalPatches = recommended.size.coerceAtLeast(1)
                     context.patch(recommended) { index, patch ->
+                        ensureActive()
                         val patchProgress = 0.75f + (index.toFloat() / totalPatches.toFloat()) * 0.15f
-                        appStates[app.appId] = AppInstallState.Working(
+                        postWorkingState(
                             stage = InstallStage.PATCHING,
                             progress = patchProgress,
                             detail = patch.name,
+                            force = true,
                         )
                     }
 
                     val outputName = "${downloadedPackage.packageName}-${downloadedPackage.versionCode}-pico-space-pro.apk"
                     val outputFile = File(patchedRoot, outputName)
-                    appStates[app.appId] = AppInstallState.Working(
+                    postWorkingState(
                         stage = InstallStage.PATCHING,
                         progress = 0.92f,
                         detail = "Signing patched APK...",
+                        force = true,
                     )
+                    ensureActive()
                     FileOutputStream(outputFile).use { output ->
                         context.export(output)
                     }
@@ -362,29 +426,35 @@ class QuestLibraryViewModel(
                     addAll(downloadedPackage.assetFiles)
                 }
 
-                appStates[app.appId] = AppInstallState.Working(
-                    stage = InstallStage.INSTALLING,
-                    progress = 0.98f,
-                    detail = "Launching installer...",
-                )
-
                 val effectivePackage = downloadedPackage.packageName.ifBlank { app.packageName }
                 triggerInstall(app.appId, patchedApk, extraObbFiles, effectivePackage)
+            } catch (error: CancellationException) {
+                if (accountSession != null && appStates[app.appId] is AppInstallState.Working) {
+                    appStates.remove(app.appId)
+                }
+                throw error
             } catch (error: Throwable) {
                 appStates[app.appId] = AppInstallState.Failed(
                     error.message ?: "Failed to download or adapt application."
                 )
             } finally {
-                withContext(Dispatchers.IO) {
+                if (activeJobs[app.appId] === jobRef) {
+                    activeJobs.remove(app.appId)
+                }
+                withContext(NonCancellable + Dispatchers.IO) {
                     runCatching { patcherContext?.cleanup() }
                 }
             }
         }
+        jobRef = job
+        activeJobs[app.appId] = job
     }
 
     fun installReadyApp(app: QuestLibraryApp) {
         val ready = appStates[app.appId] as? AppInstallState.ReadyToInstall ?: return
-        triggerInstall(app.appId, ready.patchedApk, ready.obbFiles, ready.packageName)
+        viewModelScope.launch {
+            triggerInstall(app.appId, ready.patchedApk, ready.obbFiles, ready.packageName)
+        }
     }
 
     fun launchApp(app: QuestLibraryApp): Boolean {
@@ -395,12 +465,33 @@ class QuestLibraryViewModel(
         return launched
     }
 
-    private fun triggerInstall(
+    private suspend fun triggerInstall(
         appId: String,
         patchedApk: File,
         obbFiles: List<File>,
         packageName: String,
     ) {
+        if (obbFiles.isNotEmpty() && packageName.isNotBlank()) {
+            appStates[appId] = AppInstallState.Working(
+                stage = InstallStage.INSTALLING,
+                progress = 0.95f,
+                detail = "Staging OBB data files...",
+            )
+            val obbError = withContext(Dispatchers.IO) {
+                platformBridge.stageObbFiles(obbFiles, packageName)
+            }
+            if (obbError != null) {
+                appStates[appId] = AppInstallState.Failed(obbError)
+                return
+            }
+        }
+
+        appStates[appId] = AppInstallState.Working(
+            stage = InstallStage.INSTALLING,
+            progress = 0.98f,
+            detail = "Launching installer...",
+        )
+
         when (val result = platformBridge.installPatchedApk(patchedApk, obbFiles, packageName)) {
             ApkInstallResult.LaunchedInstaller -> {
                 appStates[appId] = AppInstallState.ReadyToInstall(

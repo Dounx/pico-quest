@@ -29,10 +29,10 @@ class PatcherContext(
     val patcherDirectory: File,
     val inputFileName: String,
     val nameFormat: String,
+    val namespace: String = "working",
 ) {
     val dataDir: File = patcherDirectory.resolve("dec")
 
-    val namespace: String = "working"
     val inputApk: File = dataDir.resolve("$namespace.apk")
     val outputApk: File = dataDir.resolve("$namespace.output.apk")
 
@@ -99,10 +99,14 @@ class PatcherContext(
             }
         }
 
-        decoder.sanitizeFilePaths()
-        decoder.decode(workingDir)
-
-        workingApk = apk
+        try {
+            decoder.sanitizeFilePaths()
+            decoder.decode(workingDir)
+            workingApk = apk
+        } catch (t: Throwable) {
+            runCatching { apk.close() }
+            throw t
+        }
     }
 
     fun patch(
@@ -154,10 +158,12 @@ class PatcherContext(
         }
 
         encoder.scanDirectory(workingDir)
-        encoder.apkModule.run {
-            zipEntryMap.autoSortApkFiles()
-            writeApk(outputApk)
-            close()
+        val encodedModule = encoder.apkModule
+        try {
+            encodedModule.zipEntryMap.autoSortApkFiles()
+            encodedModule.writeApk(outputApk)
+        } finally {
+            runCatching { encodedModule.close() }
         }
 
         val signatureDir = patcherDirectory.resolve("signatures")
@@ -167,32 +173,31 @@ class PatcherContext(
             .let { signatureDir.resolve(it) }
             .let { SignatureStore.getSignature(it) }
 
-        val tempFile = outputApk
-            .parentFile
-            ?.resolve(outputApk.name + ".temp")
-            ?.let {
-                it.delete()
-                outputApk.copyTo(it)
-            }
+        val tempFile = outputApk.parentFile?.resolve("${outputApk.name}.temp")
+            ?: File("${outputApk.absolutePath}.temp")
+        Files.move(outputApk.toPath(), tempFile.toPath(), REPLACE_EXISTING)
 
-        ApkSigner
-            .Builder(listOf(signature))
-            .setAlignFileSize(true)
-            .setMinSdkVersion(29)
-            .setInputApk(tempFile)
-            .setOutputApk(outputApk)
-            .build()
-            .sign()
-
-        tempFile?.delete()
+        try {
+            ApkSigner
+                .Builder(listOf(signature))
+                .setAlignFileSize(true)
+                .setMinSdkVersion(29)
+                .setInputApk(tempFile)
+                .setOutputApk(outputApk)
+                .build()
+                .sign()
+        } finally {
+            tempFile.delete()
+        }
 
         Files.copy(outputApk.toPath(), stream)
     }
 
     fun cleanup() {
-        workingDir.deleteRecursively()
-        workingApk?.close()
+        val currentApk = workingApk
         workingApk = null
+        runCatching { currentApk?.close() }
+        workingDir.deleteRecursively()
         inputApk.delete()
         outputApk.delete()
     }
@@ -217,12 +222,14 @@ class PatcherContext(
     }
 
     fun appName(): String {
-        return apk().androidManifest.applicationLabelString
+        val manifest = apk().androidManifest
+        return manifest.applicationLabelString
             ?: apk().tableBlock
-                .getEntries(workingApk?.androidManifest?.applicationLabelReference ?: 0)
+                .getEntries(manifest.applicationLabelReference)
                 .asSequence()
-                .first()
-                .valueAsString
+                .mapNotNull { it.valueAsString }
+                .firstOrNull { it.isNotBlank() }
+            ?: manifest.packageName
     }
 
     fun appIcon(): File? {
