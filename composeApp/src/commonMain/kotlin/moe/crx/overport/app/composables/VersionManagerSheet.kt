@@ -12,17 +12,15 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.model.MainViewModel
 import moe.crx.overport.versions.OverportRelease
-import org.jetbrains.compose.resources.stringResource
-import overportapp.composeapp.generated.resources.Res
-import overportapp.composeapp.generated.resources.select_version_title
-import overportapp.composeapp.generated.resources.you_have_no_versions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, onCancel: () -> Unit) {
     val sheetState = rememberModalBottomSheetState()
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var available by remember { mutableStateOf<List<OverportRelease>?>(null) }
 
@@ -51,14 +49,14 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
         val noMoreAvailable = installed.filter { rel -> available.firstOrNull { rel.version == it.version } == null }
 
         Text(
-            text = stringResource(Res.string.select_version_title),
+            text = strings.selectVersionTitle,
             modifier = Modifier.padding(16.dp),
             style = MaterialTheme.typography.headlineMedium,
         )
 
         if (available.isEmpty() && installed.isEmpty()) {
             Text(
-                text = stringResource(Res.string.you_have_no_versions),
+                text = strings.youHaveNoVersions,
                 modifier = Modifier.padding(16.dp, 0.dp),
                 textAlign = TextAlign.Center,
             )

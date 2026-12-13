@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.i18n.LocalAppStrings
 import java.awt.Desktop
 import java.net.URI
 
@@ -29,6 +30,7 @@ actual fun MetaSsoLoginView(
     onCallbackUri: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var callbackInput by remember { mutableStateOf("") }
 
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -39,11 +41,11 @@ actual fun MetaSsoLoginView(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "Meta Account Sign In",
+                text = strings.metaWebViewTitle,
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
-                text = "Open the Meta login page in your browser, sign in, and paste the redirected oculus:// callback link below.",
+                text = strings.metaDesktopLoginGuide,
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(
@@ -56,12 +58,12 @@ actual fun MetaSsoLoginView(
                     }
                 }
             ) {
-                Text("Open Meta Login Page")
+                Text(strings.metaOpenLoginPage)
             }
             OutlinedTextField(
                 value = callbackInput,
                 onValueChange = { callbackInput = it },
-                label = { Text("Callback URI (oculus://...)") },
+                label = { Text(strings.metaCallbackUriLabel) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -70,14 +72,14 @@ actual fun MetaSsoLoginView(
                     modifier = Modifier.height(52.dp),
                     onClick = onCancel,
                 ) {
-                    Text("Cancel")
+                    Text(strings.actionCancel)
                 }
                 Button(
                     modifier = Modifier.height(52.dp),
                     enabled = callbackInput.isNotBlank(),
                     onClick = { onCallbackUri(callbackInput.trim()) },
                 ) {
-                    Text("Complete Sign In")
+                    Text(strings.metaCompleteSignIn)
                 }
             }
         }

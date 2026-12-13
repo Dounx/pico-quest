@@ -142,6 +142,7 @@ private fun mapKeyEventToCommand(event: KeyEvent, isTextInputFocused: Boolean): 
         modifierPressed && event.key == Key.One -> PicoInputCommand.SwitchTab(0)
         modifierPressed && event.key == Key.Two -> PicoInputCommand.SwitchTab(1)
         modifierPressed && event.key == Key.Three -> PicoInputCommand.SwitchTab(2)
+        modifierPressed && event.key == Key.Four -> PicoInputCommand.SwitchTab(3)
         !isTextInputFocused && event.key == Key.Slash -> PicoInputCommand.FocusSearch
         else -> null
     }

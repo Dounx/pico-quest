@@ -24,14 +24,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.AndroidPlatform
 import moe.crx.overport.app.getPlatform
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.LocalPicoInputMode
 import moe.crx.overport.app.input.PicoInputMode
 import moe.crx.overport.app.screenWidthDp
-import org.jetbrains.compose.resources.stringResource
-import overportapp.composeapp.generated.resources.Res
-import overportapp.composeapp.generated.resources.input_hint_controller
-import overportapp.composeapp.generated.resources.input_hint_eye_hand
-import overportapp.composeapp.generated.resources.input_hint_smartype
 
 data class BottomNavItem(
     val name: String,
@@ -52,10 +48,11 @@ fun DynamicScaffold(
 ) {
     val isTablet = screenWidthDp() > 600.dp
     val activeInputMode = LocalPicoInputMode.current
+    val strings = LocalAppStrings.current
     val hintText = when (activeInputMode) {
-        PicoInputMode.EYE_HAND -> stringResource(Res.string.input_hint_eye_hand)
-        PicoInputMode.CONTROLLER -> stringResource(Res.string.input_hint_controller)
-        PicoInputMode.SMARTYPE_KEYBOARD -> stringResource(Res.string.input_hint_smartype)
+        PicoInputMode.EYE_HAND -> strings.inputHintEyeHand
+        PicoInputMode.CONTROLLER -> strings.inputHintController
+        PicoInputMode.SMARTYPE_KEYBOARD -> strings.inputHintSmartype
     }
 
     Scaffold(

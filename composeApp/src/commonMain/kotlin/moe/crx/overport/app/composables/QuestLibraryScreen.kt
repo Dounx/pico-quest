@@ -66,6 +66,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.MetaSsoLoginView
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.model.AppInstallState
 import moe.crx.overport.app.model.InstallStage
@@ -73,36 +74,7 @@ import moe.crx.overport.app.model.LibraryFilterMode
 import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.meta.QuestLibraryApp
 import org.jetbrains.compose.resources.painterResource
-import org.jetbrains.compose.resources.stringResource
 import overportapp.composeapp.generated.resources.Res
-import overportapp.composeapp.generated.resources.action_cancel
-import overportapp.composeapp.generated.resources.action_confirm
-import overportapp.composeapp.generated.resources.app_brand_name
-import overportapp.composeapp.generated.resources.meta_action_download
-import overportapp.composeapp.generated.resources.meta_action_install
-import overportapp.composeapp.generated.resources.meta_action_launch
-import overportapp.composeapp.generated.resources.meta_action_retry
-import overportapp.composeapp.generated.resources.meta_empty_library
-import overportapp.composeapp.generated.resources.meta_filter_all
-import overportapp.composeapp.generated.resources.meta_filter_available
-import overportapp.composeapp.generated.resources.meta_filter_installed
-import overportapp.composeapp.generated.resources.meta_refresh_library
-import overportapp.composeapp.generated.resources.meta_search_placeholder
-import overportapp.composeapp.generated.resources.meta_sign_in_button
-import overportapp.composeapp.generated.resources.meta_sign_in_subtitle
-import overportapp.composeapp.generated.resources.meta_sign_in_title
-import overportapp.composeapp.generated.resources.meta_sign_in_token_button
-import overportapp.composeapp.generated.resources.meta_sign_out
-import overportapp.composeapp.generated.resources.meta_stage_downloading
-import overportapp.composeapp.generated.resources.meta_stage_installing
-import overportapp.composeapp.generated.resources.meta_stage_patching
-import overportapp.composeapp.generated.resources.meta_stage_runtime
-import overportapp.composeapp.generated.resources.meta_status_installed
-import overportapp.composeapp.generated.resources.meta_step_download
-import overportapp.composeapp.generated.resources.meta_step_play
-import overportapp.composeapp.generated.resources.meta_step_signin
-import overportapp.composeapp.generated.resources.meta_token_dialog_title
-import overportapp.composeapp.generated.resources.meta_token_label
 import overportapp.composeapp.generated.resources.picoquest_icon
 
 @Composable
@@ -113,6 +85,7 @@ fun QuestLibraryScreen(
     gridState: LazyGridState = rememberLazyGridState(),
     onSearchFocusChanged: (Boolean) -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
     var showTokenDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel.statusBanner) {
@@ -174,7 +147,7 @@ fun QuestLibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             CircularProgressIndicator()
-                            Text("Loading Meta Quest library...")
+                            Text(strings.metaLoadingLibrary)
                         }
                     }
                 }
@@ -199,7 +172,7 @@ fun QuestLibraryScreen(
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(Res.string.meta_action_retry))
+                                Text(strings.metaActionRetry)
                             }
                         }
                     }
@@ -213,7 +186,7 @@ fun QuestLibraryScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = stringResource(Res.string.meta_empty_library),
+                                text = strings.metaEmptyLibrary,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -265,6 +238,7 @@ private fun MetaSignInLanding(
     onSignInMeta: () -> Unit,
     onSignInToken: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -287,19 +261,19 @@ private fun MetaSignInLanding(
             ) {
                 Image(
                     painter = painterResource(Res.drawable.picoquest_icon),
-                    contentDescription = stringResource(Res.string.app_brand_name),
+                    contentDescription = strings.appBrandName,
                     modifier = Modifier
                         .size(76.dp)
                         .clip(RoundedCornerShape(20.dp)),
                 )
 
                 Text(
-                    text = stringResource(Res.string.meta_sign_in_title),
+                    text = strings.metaSignInTitle,
                     style = MaterialTheme.typography.headlineMedium,
                 )
 
                 Text(
-                    text = stringResource(Res.string.meta_sign_in_subtitle),
+                    text = strings.metaSignInSubtitle,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -310,15 +284,15 @@ private fun MetaSignInLanding(
                 ) {
                     AssistChip(
                         onClick = {},
-                        label = { Text(stringResource(Res.string.meta_step_signin)) },
+                        label = { Text(strings.metaStepSignIn) },
                     )
                     AssistChip(
                         onClick = {},
-                        label = { Text(stringResource(Res.string.meta_step_download)) },
+                        label = { Text(strings.metaStepDownload) },
                     )
                     AssistChip(
                         onClick = {},
-                        label = { Text(stringResource(Res.string.meta_step_play)) },
+                        label = { Text(strings.metaStepPlay) },
                     )
                 }
 
@@ -350,7 +324,7 @@ private fun MetaSignInLanding(
                         ) {
                             Icon(Icons.Default.AccountCircle, contentDescription = null)
                             Spacer(Modifier.width(10.dp))
-                            Text(stringResource(Res.string.meta_sign_in_button))
+                            Text(strings.metaSignInButton)
                         }
 
                         OutlinedButton(
@@ -359,7 +333,7 @@ private fun MetaSignInLanding(
                         ) {
                             Icon(Icons.Default.Key, contentDescription = null)
                             Spacer(Modifier.width(10.dp))
-                            Text(stringResource(Res.string.meta_sign_in_token_button))
+                            Text(strings.metaSignInTokenButton)
                         }
                     }
                 }
@@ -376,6 +350,7 @@ private fun AccountHeaderBar(
     onRefresh: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
@@ -403,7 +378,7 @@ private fun AccountHeaderBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "$appCount Quest Apps",
+                    text = "$appCount ${strings.questAppsCountSuffix}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -415,7 +390,7 @@ private fun AccountHeaderBar(
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(Res.string.meta_refresh_library))
+                Text(strings.metaRefreshLibrary)
             }
             OutlinedButton(
                 modifier = Modifier.height(48.dp),
@@ -423,7 +398,7 @@ private fun AccountHeaderBar(
             ) {
                 Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(Res.string.meta_sign_out))
+                Text(strings.metaSignOut)
             }
         }
     }
@@ -438,6 +413,7 @@ private fun SearchAndFilterRow(
     searchFocusRequester: FocusRequester,
     onSearchFocusChanged: (Boolean) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -446,7 +422,7 @@ private fun SearchAndFilterRow(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            placeholder = { Text(stringResource(Res.string.meta_search_placeholder)) },
+            placeholder = { Text(strings.metaSearchPlaceholder) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
@@ -466,19 +442,19 @@ private fun SearchAndFilterRow(
         FilterChip(
             selected = filterMode == LibraryFilterMode.ALL,
             onClick = { onFilterChange(LibraryFilterMode.ALL) },
-            label = { Text(stringResource(Res.string.meta_filter_all)) },
+            label = { Text(strings.metaFilterAll) },
             modifier = Modifier.height(48.dp),
         )
         FilterChip(
             selected = filterMode == LibraryFilterMode.INSTALLED,
             onClick = { onFilterChange(LibraryFilterMode.INSTALLED) },
-            label = { Text(stringResource(Res.string.meta_filter_installed)) },
+            label = { Text(strings.metaFilterInstalled) },
             modifier = Modifier.height(48.dp),
         )
         FilterChip(
             selected = filterMode == LibraryFilterMode.AVAILABLE,
             onClick = { onFilterChange(LibraryFilterMode.AVAILABLE) },
-            label = { Text(stringResource(Res.string.meta_filter_available)) },
+            label = { Text(strings.metaFilterAvailable) },
             modifier = Modifier.height(48.dp),
         )
     }
@@ -493,6 +469,7 @@ private fun QuestAppCard(
     onInstallReady: () -> Unit,
     onLaunch: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val primaryCardAction: (() -> Unit)? = when (installState) {
         is AppInstallState.Working -> null
         AppInstallState.Installed -> onLaunch
@@ -598,10 +575,10 @@ private fun QuestAppCard(
             when (installState) {
                 is AppInstallState.Working -> {
                     val stageLabel = when (installState.stage) {
-                        InstallStage.PREPARING_RUNTIME -> stringResource(Res.string.meta_stage_runtime)
-                        InstallStage.DOWNLOADING -> stringResource(Res.string.meta_stage_downloading)
-                        InstallStage.PATCHING -> stringResource(Res.string.meta_stage_patching)
-                        InstallStage.INSTALLING -> stringResource(Res.string.meta_stage_installing)
+                        InstallStage.PREPARING_RUNTIME -> strings.metaStageRuntime
+                        InstallStage.DOWNLOADING -> strings.metaStageDownloading
+                        InstallStage.PATCHING -> strings.metaStagePatching
+                        InstallStage.INSTALLING -> strings.metaStageInstalling
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -637,7 +614,7 @@ private fun QuestAppCard(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(Res.string.meta_action_launch))
+                            Text(strings.metaActionLaunch)
                         }
                         FilledTonalButton(
                             modifier = Modifier.height(52.dp),
@@ -645,7 +622,7 @@ private fun QuestAppCard(
                         ) {
                             Icon(Icons.Default.CheckCircle, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(Res.string.meta_status_installed))
+                            Text(strings.metaStatusInstalled)
                         }
                     }
                 }
@@ -654,7 +631,7 @@ private fun QuestAppCard(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (installState.needsPermission) {
                             Text(
-                                text = "Enable Install Unknown Apps, then tap Install APK.",
+                                text = strings.metaInstallPermissionHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.tertiary,
                             )
@@ -667,7 +644,7 @@ private fun QuestAppCard(
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(Res.string.meta_action_install))
+                            Text(strings.metaActionInstall)
                         }
                     }
                 }
@@ -689,7 +666,7 @@ private fun QuestAppCard(
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(Res.string.meta_action_download))
+                            Text(strings.metaActionDownload)
                         }
                     }
                 }
@@ -711,7 +688,7 @@ private fun QuestAppCard(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(Res.string.meta_action_retry))
+                            Text(strings.metaActionRetry)
                         }
                     }
                 }
@@ -725,7 +702,7 @@ private fun QuestAppCard(
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(Res.string.meta_action_download))
+                        Text(strings.metaActionDownload)
                     }
                 }
             }
@@ -738,21 +715,22 @@ private fun MetaTokenDialog(
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var tokenInput by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.meta_token_dialog_title)) },
+        title = { Text(strings.metaTokenDialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Paste your Meta FRL / OC user access token to access your Quest library.",
+                    text = strings.metaTokenDialogBody,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedTextField(
                     value = tokenInput,
                     onValueChange = { tokenInput = it },
-                    label = { Text(stringResource(Res.string.meta_token_label)) },
+                    label = { Text(strings.metaTokenLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -760,7 +738,7 @@ private fun MetaTokenDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(strings.actionCancel)
             }
         },
         confirmButton = {
@@ -768,7 +746,7 @@ private fun MetaTokenDialog(
                 enabled = tokenInput.isNotBlank(),
                 onClick = { onSubmit(tokenInput.trim()) },
             ) {
-                Text(stringResource(Res.string.action_confirm))
+                Text(strings.actionConfirm)
             }
         },
     )

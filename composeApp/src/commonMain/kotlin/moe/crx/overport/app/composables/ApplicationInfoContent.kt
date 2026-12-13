@@ -13,14 +13,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.util.PatchLocalizer.localizedPatch
 import moe.crx.overport.patches.PATCH_REPLACE_ICON_LABEL
 import moe.crx.overport.patching.Patch
 import moe.crx.overport.patching.PatchStore
-import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
-import overportapp.composeapp.generated.resources.*
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -33,6 +32,7 @@ fun ApplicationInfoContent(
     onCancel: () -> Unit = {},
     onConfirm: (Map<String, List<String>>) -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
     val enabledPatches = remember(applicationPackage) {
         mutableStateMapOf(
             *PatchStore.recommended().map { it.name to listOf<String>() }.toTypedArray()
@@ -69,7 +69,7 @@ fun ApplicationInfoContent(
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(Res.string.action_back))
+                Text(strings.actionBack)
             }
             Box(modifier = Modifier.weight(1f)) {
                 ApplicationInfo(
@@ -92,7 +92,7 @@ fun ApplicationInfoContent(
                         },
                         supportingContent = {
                             if (!it.isRecommended) {
-                                Text(stringResource(Res.string.use_at_your_risk))
+                                Text(strings.useAtYourRisk)
                             }
                         },
                         trailingContent = {
@@ -112,7 +112,7 @@ fun ApplicationInfoContent(
                         FadeVisibility(enabledPatches.containsKey(it.name)) {
                             ListItem(
                                 headlineContent = {
-                                    Text(stringResource(Res.string.replace_icon_with_icon))
+                                    Text(strings.replaceIconWithIcon)
                                 },
                                 trailingContent = {
                                     RadioButton(patchIconArgument == "icon", {
@@ -127,7 +127,7 @@ fun ApplicationInfoContent(
                         FadeVisibility(enabledPatches.containsKey(it.name)) {
                             ListItem(
                                 headlineContent = {
-                                    Text(stringResource(Res.string.replace_icon_with_cover))
+                                    Text(strings.replaceIconWithCover)
                                 },
                                 trailingContent = {
                                     RadioButton(patchIconArgument == "cover", {
@@ -153,7 +153,7 @@ fun ApplicationInfoContent(
                 modifier = Modifier.weight(1f),
                 onClick = onCancel
             ) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(strings.actionCancel)
             }
             Button(
                 modifier = Modifier.weight(1f),
@@ -164,7 +164,7 @@ fun ApplicationInfoContent(
                     onConfirm(enabledPatches)
                 }
             ) {
-                Text(stringResource(Res.string.action_confirm))
+                Text(strings.actionConfirm)
             }
         }
     }

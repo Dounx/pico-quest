@@ -18,13 +18,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.AndroidPlatform
 import moe.crx.overport.app.getPlatform
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.util.ModifierUtil.rounded
-import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
-import overportapp.composeapp.generated.resources.Res
-import overportapp.composeapp.generated.resources.decoding_apk
-import overportapp.composeapp.generated.resources.or_drag_and_drop_it
-import overportapp.composeapp.generated.resources.select_apk_to_begin
 import java.util.*
 
 val isWinter = Calendar.getInstance().get(Calendar.MONTH).let { it == 0 || it == 1 || it == 11 }
@@ -37,6 +33,7 @@ fun StartingCard(
     onCardClick: () -> Unit = {}
 ) {
     val strokeColor = LocalContentColor.current
+    val strings = LocalAppStrings.current
 
     Card(
         modifier = Modifier
@@ -102,11 +99,11 @@ fun StartingCard(
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = stringResource(Res.string.select_apk_to_begin)
+                        text = strings.selectApkToBegin
                     )
                     if (getPlatform() !is AndroidPlatform) {
                         Text(
-                            text = stringResource(Res.string.or_drag_and_drop_it)
+                            text = strings.orDragAndDrop
                         )
                     }
                 }
@@ -119,7 +116,7 @@ fun StartingCard(
                         .height(96.dp)
                 )
                 Text(
-                    text = currentString ?: stringResource(Res.string.decoding_apk)
+                    text = currentString ?: strings.decodingApk
                 )
             }
         }

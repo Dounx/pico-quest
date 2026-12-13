@@ -14,14 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.util.ModifierUtil.rounded
 import moe.crx.overport.versions.OverportRelease
 import moe.crx.overport.versions.VersionManager.Companion.isIncompatible
-import org.jetbrains.compose.resources.stringResource
-import overportapp.composeapp.generated.resources.*
 
 @Composable
 fun VersionListItem(release: OverportRelease, index: Int, isInstalled: Boolean, onSelected: () -> Unit) {
+    val strings = LocalAppStrings.current
     ListItem(
         modifier = Modifier.rounded(8.dp).clickable(!isIncompatible(release)) {
             onSelected()
@@ -34,17 +34,17 @@ fun VersionListItem(release: OverportRelease, index: Int, isInstalled: Boolean, 
                 Text(release.version)
                 if (index == 0) {
                     Badge(containerColor = Color(0xFF1157CE)) {
-                        Text(stringResource(Res.string.tag_latest))
+                        Text(strings.tagLatest)
                     }
                 }
                 if (release.isExperimental) {
                     Badge(containerColor = Color(0xFFB16300)) {
-                        Text(stringResource(Res.string.tag_experimental))
+                        Text(strings.tagExperimental)
                     }
                 }
                 if (release.isCustom) {
                     Badge(containerColor = Color(0xFFB60D6E)) {
-                        Text(stringResource(Res.string.tag_custom))
+                        Text(strings.tagCustom)
                     }
                 }
             }
@@ -52,15 +52,15 @@ fun VersionListItem(release: OverportRelease, index: Int, isInstalled: Boolean, 
         supportingContent = {
             if (isInstalled) {
                 if (!isIncompatible(release)) {
-                    Text(stringResource(Res.string.status_installed))
+                    Text(strings.statusInstalled)
                 } else {
-                    Text(stringResource(Res.string.status_installed_incompatible))
+                    Text(strings.statusInstalledIncompatible)
                 }
             } else {
                 if (!isIncompatible(release)) {
-                    Text(stringResource(Res.string.status_not_installed))
+                    Text(strings.statusNotInstalled)
                 } else {
-                    Text(stringResource(Res.string.status_not_installed_incompatible))
+                    Text(strings.statusNotInstalledIncompatible)
                 }
             }
         },

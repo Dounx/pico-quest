@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.meta.MetaTokenValidator
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -45,6 +46,7 @@ actual fun MetaSsoLoginView(
     onCallbackUri: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadingProgress by remember { mutableStateOf(0) }
     var callbackDispatched by remember(loginUrl) { mutableStateOf(false) }
@@ -88,11 +90,11 @@ actual fun MetaSsoLoginView(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Back")
+                    Text(strings.actionBack)
                 }
 
                 Text(
-                    text = "Meta Account Sign In",
+                    text = strings.metaWebViewTitle,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -103,7 +105,7 @@ actual fun MetaSsoLoginView(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Reload")
+                    Text(strings.actionReload)
                 }
 
                 FilledTonalButton(
@@ -112,7 +114,7 @@ actual fun MetaSsoLoginView(
                 ) {
                     Icon(Icons.Default.Close, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Close")
+                    Text(strings.actionClose)
                 }
             }
 

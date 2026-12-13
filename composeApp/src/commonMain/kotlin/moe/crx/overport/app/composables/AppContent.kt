@@ -17,9 +17,11 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +56,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.crx.overport.app.i18n.AppLanguageStore
+import moe.crx.overport.app.i18n.LocalAppLanguage
+import moe.crx.overport.app.i18n.LocalAppStrings
+import moe.crx.overport.app.i18n.stringsFor
 import moe.crx.overport.app.input.InputDeviceSnapshot
 import moe.crx.overport.app.input.LocalInputSnapshot
 import moe.crx.overport.app.input.LocalPicoInputMode
@@ -66,19 +72,11 @@ import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.app.theme.OverportTheme
 import moe.crx.overport.versions.VersionManager
 import org.jetbrains.compose.resources.painterResource
-import org.jetbrains.compose.resources.stringResource
 import overportapp.composeapp.generated.resources.Res
-import overportapp.composeapp.generated.resources.app_brand_name
-import overportapp.composeapp.generated.resources.input_mode_controller
-import overportapp.composeapp.generated.resources.input_mode_eye_hand
-import overportapp.composeapp.generated.resources.input_mode_smartype
-import overportapp.composeapp.generated.resources.input_nav_item
-import overportapp.composeapp.generated.resources.library_nav_item
-import overportapp.composeapp.generated.resources.patcher_nav_item
 import overportapp.composeapp.generated.resources.picoquest_icon
-import overportapp.composeapp.generated.resources.update_available
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,10 +91,20 @@ fun AppContent(
     inputCommands: Flow<PicoInputCommand> = emptyFlow(),
     onSelectInputMode: (PicoInputMode) -> Unit = {},
 ) {
+    val languageStore = remember(viewModel.dataDirectory) { AppLanguageStore(viewModel.dataDirectory) }
+    var currentLanguage by remember { mutableStateOf(languageStore.load()) }
+    val strings = remember(currentLanguage) { stringsFor(currentLanguage) }
+
+    LaunchedEffect(currentLanguage) {
+        Locale.setDefault(currentLanguage.locale)
+    }
+
     OverportTheme(darkTheme = true) {
         CompositionLocalProvider(
             LocalPicoInputMode provides inputSnapshot.activeMode,
             LocalInputSnapshot provides inputSnapshot,
+            LocalAppLanguage provides currentLanguage,
+            LocalAppStrings provides strings,
         ) {
             val snackbarHostState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
@@ -105,22 +113,23 @@ fun AppContent(
             val searchFocusRequester = remember { FocusRequester() }
             val libraryGridState = rememberLazyGridState()
             val tabsEnabled = !viewModel.working && !viewModel.isApkLoaded()
+            val totalTabs = 4
 
             fun handleInputCommand(command: PicoInputCommand) {
                 when (command) {
                     is PicoInputCommand.SwitchTab -> {
-                        if (tabsEnabled && command.index in 0..2) {
+                        if (tabsEnabled && command.index in 0 until totalTabs) {
                             selectedTabIndex = command.index
                         }
                     }
                     PicoInputCommand.NextTab -> {
                         if (tabsEnabled) {
-                            selectedTabIndex = (selectedTabIndex + 1) % 3
+                            selectedTabIndex = (selectedTabIndex + 1) % totalTabs
                         }
                     }
                     PicoInputCommand.PreviousTab -> {
                         if (tabsEnabled) {
-                            selectedTabIndex = (selectedTabIndex + 2) % 3
+                            selectedTabIndex = (selectedTabIndex + totalTabs - 1) % totalTabs
                         }
                     }
                     PicoInputCommand.FocusSearch -> {
@@ -169,7 +178,7 @@ fun AppContent(
             }
 
             val libraryNavItem = BottomNavItem(
-                name = stringResource(Res.string.library_nav_item),
+                name = strings.navLibrary,
                 selectedIcon = Icons.Filled.Apps,
                 icon = Icons.Outlined.Apps,
             ) {
@@ -183,7 +192,7 @@ fun AppContent(
             }
 
             val patcherNavItem = BottomNavItem(
-                name = stringResource(Res.string.patcher_nav_item),
+                name = strings.navPatcher,
                 selectedIcon = Icons.Filled.AutoFixHigh,
                 icon = Icons.Outlined.AutoFixHigh,
             ) {
@@ -191,13 +200,28 @@ fun AppContent(
             }
 
             val controlsNavItem = BottomNavItem(
-                name = stringResource(Res.string.input_nav_item),
+                name = strings.navControls,
                 selectedIcon = Icons.Filled.Tune,
                 icon = Icons.Outlined.Tune,
             ) {
                 ControlsScreen(
                     platformBridge = libraryViewModel.platformBridge,
                     onSelectInputMode = onSelectInputMode,
+                )
+            }
+
+            val settingsNavItem = BottomNavItem(
+                name = strings.navSettings,
+                selectedIcon = Icons.Filled.Settings,
+                icon = Icons.Outlined.Settings,
+            ) {
+                SettingsScreen(
+                    platformBridge = libraryViewModel.platformBridge,
+                    metaAccountDisplayName = libraryViewModel.accountSession?.displayName,
+                    onSelectLanguage = { selected ->
+                        currentLanguage = selected
+                        languageStore.save(selected)
+                    },
                 )
             }
 
@@ -216,9 +240,9 @@ fun AppContent(
                 PicoInputMode.SMARTYPE_KEYBOARD -> Icons.Default.Keyboard
             }
             val modeLabel = when (inputSnapshot.activeMode) {
-                PicoInputMode.EYE_HAND -> stringResource(Res.string.input_mode_eye_hand)
-                PicoInputMode.CONTROLLER -> stringResource(Res.string.input_mode_controller)
-                PicoInputMode.SMARTYPE_KEYBOARD -> stringResource(Res.string.input_mode_smartype)
+                PicoInputMode.EYE_HAND -> strings.inputModeEyeHand
+                PicoInputMode.CONTROLLER -> strings.inputModeController
+                PicoInputMode.SMARTYPE_KEYBOARD -> strings.inputModeSmartype
             }
 
             DynamicScaffold(
@@ -236,13 +260,13 @@ fun AppContent(
                             ) {
                                 Image(
                                     painter = painterResource(Res.drawable.picoquest_icon),
-                                    contentDescription = stringResource(Res.string.app_brand_name),
+                                    contentDescription = strings.appBrandName,
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(RoundedCornerShape(9.dp))
                                 )
                                 Text(
-                                    text = stringResource(Res.string.app_brand_name),
+                                    text = strings.appBrandName,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -278,9 +302,7 @@ fun AppContent(
                                         contentDescription = null,
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        stringResource(Res.string.update_available),
-                                    )
+                                    Text(strings.updateAvailable)
                                 }
                             }
                         },
@@ -289,7 +311,7 @@ fun AppContent(
                         ),
                     )
                 },
-                navigationItems = listOf(libraryNavItem, patcherNavItem, controlsNavItem),
+                navigationItems = listOf(libraryNavItem, patcherNavItem, controlsNavItem, settingsNavItem),
                 selectedIndex = selectedTabIndex,
                 onSelectIndex = { selectedTabIndex = it },
                 itemsEnabled = tabsEnabled,
