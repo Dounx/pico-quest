@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -235,6 +236,8 @@ fun AppContent(
                 }
             }
 
+            val currentHandleInputCommand by rememberUpdatedState(::handleInputCommand)
+
             val shouldHandleSystemBack = hasBlockingOverlay ||
                 viewModel.working ||
                 viewModel.isApkLoaded() ||
@@ -242,12 +245,12 @@ fun AppContent(
                 selectedTabIndex != 0
 
             PlatformBackHandler(enabled = shouldHandleSystemBack) {
-                handleInputCommand(PicoInputCommand.NavigateBack)
+                currentHandleInputCommand(PicoInputCommand.NavigateBack)
             }
 
             LaunchedEffect(inputCommands) {
                 inputCommands.collect { command ->
-                    handleInputCommand(command)
+                    currentHandleInputCommand(command)
                 }
             }
 
