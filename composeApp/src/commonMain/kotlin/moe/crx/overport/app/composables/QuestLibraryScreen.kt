@@ -1,9 +1,14 @@
 package moe.crx.overport.app.composables
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -161,6 +166,54 @@ fun QuestLibraryScreen(
                 onConsumeFocusSearchRequest = onConsumeFocusSearchRequest,
                 onSearchFocusChanged = onSearchFocusChanged,
             )
+
+            val inlineRefreshError = if (viewModel.libraryApps.isNotEmpty()) {
+                viewModel.libraryError?.resolve(strings)
+            } else {
+                null
+            }
+            AnimatedVisibility(
+                visible = inlineRefreshError != null,
+                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = inlineRefreshError.orEmpty(),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            enabled = !viewModel.isLoadingLibrary,
+                            onClick = { viewModel.refreshLibrary() },
+                        ) {
+                            Text(
+                                text = strings.metaActionRetry,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                        IconButton(onClick = { viewModel.clearLibraryError() }) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = strings.actionDismiss,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
 
             when {
                 viewModel.isLoadingLibrary && viewModel.libraryApps.isEmpty() -> {

@@ -162,6 +162,10 @@ class QuestLibraryViewModel(
         authError = null
     }
 
+    fun clearLibraryError() {
+        libraryError = null
+    }
+
     fun clearStatusBanner() {
         statusBanner = null
     }
