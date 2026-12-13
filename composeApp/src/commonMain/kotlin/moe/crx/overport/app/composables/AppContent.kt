@@ -378,6 +378,13 @@ fun AppContent(
                             )
 
                             val availableUpdate = updateViewModel.availableUpdate()
+                            var lastBadgeVersion by remember { mutableStateOf("") }
+                            val currentBadgeVersion = availableUpdate?.version?.let { ver ->
+                                if (ver.firstOrNull()?.isDigit() == true) "v$ver" else ver
+                            }
+                            if (currentBadgeVersion != null) {
+                                lastBadgeVersion = currentBadgeVersion
+                            }
                             FadeVisibility(availableUpdate != null) {
                                 FilledTonalButton(
                                     modifier = Modifier.padding(8.dp, 0.dp),
@@ -388,10 +395,7 @@ fun AppContent(
                                         contentDescription = null,
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    val badgeVersion = availableUpdate?.version?.let { ver ->
-                                        if (ver.firstOrNull()?.isDigit() == true) "v$ver" else ver
-                                    } ?: ""
-                                    Text("${strings.updateAvailable} $badgeVersion".trim())
+                                    Text("${strings.updateAvailable} $lastBadgeVersion".trim())
                                 }
                             }
                         },

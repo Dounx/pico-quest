@@ -172,6 +172,10 @@ fun QuestLibraryScreen(
             } else {
                 null
             }
+            var lastInlineRefreshError by remember { mutableStateOf("") }
+            if (inlineRefreshError != null) {
+                lastInlineRefreshError = inlineRefreshError
+            }
             AnimatedVisibility(
                 visible = inlineRefreshError != null,
                 enter = expandVertically(tween(200)) + fadeIn(tween(180)),
@@ -190,7 +194,7 @@ fun QuestLibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = inlineRefreshError.orEmpty(),
+                            text = lastInlineRefreshError,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),

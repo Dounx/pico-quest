@@ -143,10 +143,17 @@ fun PatcherScreen(
         }
     }
 
-    FadeVisibility(viewModel.currentProgressFloat != null && !isPatcherVisible) {
+    var lastProgressFloat by remember { mutableFloatStateOf(0f) }
+    val currentProgress = viewModel.currentProgressFloat
+    if (currentProgress != null) {
+        lastProgressFloat = currentProgress.coerceIn(0f, 1f)
+    }
+
+    FadeVisibility(currentProgress != null && !isPatcherVisible) {
         val progressAnimation by animateFloatAsState(
-            targetValue = viewModel.currentProgressFloat ?: 0f,
+            targetValue = lastProgressFloat,
             animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
+            label = "patcherTopProgress",
         )
         LinearProgressIndicator(
             { progressAnimation },
