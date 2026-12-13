@@ -59,6 +59,7 @@ interface PlatformAppBridge {
     fun isEyeTrackingPermissionGranted(): Boolean
     fun requestEyeTrackingPermission()
     fun currentAppUpdateTimeMillis(): Long = 0L
+    fun clearAuthCookies() {}
     fun openExternalUrl(url: String)
 }
 

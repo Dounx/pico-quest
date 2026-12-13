@@ -2,6 +2,8 @@ package moe.crx.overport.meta
 
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 class MetaSessionStore(private val storageDirectory: File) {
     companion object {
@@ -25,12 +27,34 @@ class MetaSessionStore(private val storageDirectory: File) {
 
     fun save(session: MetaAccountSession) {
         storageDirectory.mkdirs()
-        val file = sessionFile
-        file.writeText(json.encodeToString(session))
-        file.setReadable(false, false)
-        file.setWritable(false, false)
-        file.setReadable(true, true)
-        file.setWritable(true, true)
+        val target = sessionFile
+        val temp = File(storageDirectory, "$SESSION_FILE_NAME.tmp")
+        try {
+            if (temp.exists()) {
+                temp.delete()
+            }
+            temp.createNewFile()
+            restrictToOwner(temp)
+            temp.writeText(json.encodeToString(session))
+            runCatching {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            }.getOrElse {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+            restrictToOwner(target)
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
+        }
     }
 
     fun clear() {
@@ -38,5 +62,16 @@ class MetaSessionStore(private val storageDirectory: File) {
         if (file.exists()) {
             file.delete()
         }
+        val temp = File(storageDirectory, "$SESSION_FILE_NAME.tmp")
+        if (temp.exists()) {
+            temp.delete()
+        }
+    }
+
+    private fun restrictToOwner(file: File) {
+        file.setReadable(false, false)
+        file.setWritable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(true, true)
     }
 }

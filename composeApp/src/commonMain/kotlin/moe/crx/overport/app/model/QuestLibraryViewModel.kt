@@ -247,6 +247,7 @@ class QuestLibraryViewModel(
         refreshInstalledJob?.cancel()
         refreshInstalledJob = null
         sessionStore.clear()
+        platformBridge.clearAuthCookies()
         accountSession = null
         activeSsoLogin = null
         libraryApps = emptyList()

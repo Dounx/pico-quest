@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -164,6 +166,15 @@ class AndroidPlatformAppBridge(
             }
             info.lastUpdateTime
         }.getOrDefault(0L)
+    }
+
+    override fun clearAuthCookies() {
+        runCatching {
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.removeAllCookies(null)
+            cookieManager.flush()
+            WebStorage.getInstance().deleteAllData()
+        }
     }
 
     override fun openExternalUrl(url: String) {
