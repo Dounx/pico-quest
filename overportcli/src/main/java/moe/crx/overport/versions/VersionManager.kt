@@ -1,30 +1,71 @@
 package moe.crx.overport.versions
 
 import kotlinx.serialization.json.Json
+import moe.crx.overport.update.SemanticVersionComparator
 import moe.crx.overport.utils.HttpUtil
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipInputStream
 
-class VersionManager(val workingDirectory: File) {
+class VersionManager(
+    val workingDirectory: File,
+    private val downloader: (url: String, timeoutMs: Int) -> ByteArray = HttpUtil::download,
+) {
 
     companion object {
         val json = Json { ignoreUnknownKeys = true }
         const val VERSION = "1.3.0"
+        private const val INDEX_TIMEOUT_MS = 10_000
+        private const val ARCHIVE_TIMEOUT_MS = 30_000
+
+        internal val RELEASE_DESCENDING_COMPARATOR: Comparator<OverportRelease> =
+            Comparator { left, right ->
+                SemanticVersionComparator.compare(right.version, left.version)
+            }
 
         private fun isVersionLower(left: String, right: String): Boolean {
-            val (lY, lM, lD) = left.substringBeforeLast('-').split('.').map { it.toInt() }
-            val (rY, rM, rD) = right.substringBeforeLast('-').split('.').map { it.toInt() }
-
-            return lY < rY || lM < rM || lD < rD || left < right
+            return SemanticVersionComparator.compare(left, right) < 0
         }
 
         fun isIncompatible(release: OverportRelease): Boolean {
             return release.appRequired?.let { isVersionLower(VERSION, it) } ?: false
         }
+
+        internal fun extractZipSafely(archiveBytes: ByteArray, destinationDir: File) {
+            destinationDir.mkdirs()
+            val rootCanonical = destinationDir.canonicalFile
+            val rootPrefix = if (rootCanonical.path.endsWith(File.separator)) {
+                rootCanonical.path
+            } else {
+                rootCanonical.path + File.separator
+            }
+
+            ZipInputStream(archiveBytes.inputStream()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    try {
+                        val target = destinationDir.resolve(entry.name).canonicalFile
+                        if (target.path != rootCanonical.path && !target.path.startsWith(rootPrefix)) {
+                            throw SecurityException("Zip entry escapes target directory: ${entry.name}")
+                        }
+                        if (entry.isDirectory) {
+                            target.mkdirs()
+                        } else {
+                            target.parentFile?.mkdirs()
+                            FileOutputStream(target).use { out ->
+                                zip.copyTo(out)
+                            }
+                        }
+                    } finally {
+                        zip.closeEntry()
+                    }
+                }
+            }
+        }
     }
 
     private fun appendInstalled(version: OverportRelease) {
+        workingDirectory.mkdirs()
         val file = File(workingDirectory, "installed.json")
 
         val installed = (installed() + version).distinctBy { it.version }
@@ -90,22 +131,18 @@ class VersionManager(val workingDirectory: File) {
         val librariesDir = workingDirectory.resolve("libraries/${entry.version}")
 
         val downloadedArchive = runCatching {
-            HttpUtil.download(downloadUrl)
+            downloader(downloadUrl, ARCHIVE_TIMEOUT_MS)
         }.getOrElse {
             librariesDir.deleteRecursively()
             return null
         }
 
-        librariesDir.mkdirs()
-
-        ZipInputStream(downloadedArchive.inputStream()).use { zip ->
-            generateSequence { zip.nextEntry }.forEach {
-                if (it.isDirectory) {
-                    librariesDir.resolve(it.name).mkdirs()
-                } else {
-                    zip.copyTo(FileOutputStream(librariesDir.resolve(it.name)))
-                }
-            }
+        val extracted = runCatching {
+            extractZipSafely(downloadedArchive, librariesDir)
+        }
+        if (extracted.isFailure) {
+            librariesDir.deleteRecursively()
+            return null
         }
 
         appendInstalled(entry)
@@ -127,13 +164,9 @@ class VersionManager(val workingDirectory: File) {
         runCatching {
             val resultBytes = file.readBytes()
             val index = json.decodeFromString<ReleasesIndex>(String(resultBytes))
-            return index.releases.sortedWith(Comparator { o1, o2 ->
-                if (isVersionLower(
-                        o1.version,
-                        o2.version
-                    )
-                ) 1 else -1
-            }).filter { workingDirectory.resolve("libraries/${it.version}").isDirectory }
+            return index.releases
+                .sortedWith(RELEASE_DESCENDING_COMPARATOR)
+                .filter { workingDirectory.resolve("libraries/${it.version}").isDirectory }
         }
 
         return listOf()
@@ -143,15 +176,9 @@ class VersionManager(val workingDirectory: File) {
         val url = "https://ovrp.crx.moe/api/v1/releases/index"
 
         runCatching {
-            val resultBytes = HttpUtil.download(url)
+            val resultBytes = downloader(url, INDEX_TIMEOUT_MS)
             val index = json.decodeFromString<ReleasesIndex>(String(resultBytes))
-            return index.releases.sortedWith(Comparator { o1, o2 ->
-                if (isVersionLower(
-                        o1.version,
-                        o2.version
-                    )
-                ) 1 else -1
-            })
+            return index.releases.sortedWith(RELEASE_DESCENDING_COMPARATOR)
         }
 
         return listOf()
