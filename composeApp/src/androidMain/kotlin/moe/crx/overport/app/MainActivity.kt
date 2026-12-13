@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +14,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -30,9 +34,12 @@ class MainActivity : ComponentActivity() {
 
     private val externalAuthCallbackFlow = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val resumeSignalFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private lateinit var inputTracker: AndroidInputTracker
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        inputTracker = AndroidInputTracker(applicationContext)
+        inputTracker.start()
         setTheme(R.style.Theme_Overport)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -43,6 +50,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (::inputTracker.isInitialized) {
+            inputTracker.stop()
+        }
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingIntent(intent)
@@ -50,7 +64,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::inputTracker.isInitialized) {
+            inputTracker.refreshConnectedDevices()
+        }
         resumeSignalFlow.tryEmit(Unit)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::inputTracker.isInitialized && inputTracker.onKeyEvent(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (::inputTracker.isInitialized && inputTracker.onGenericMotionEvent(event)) {
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (::inputTracker.isInitialized) {
+            inputTracker.onTouchEvent(event)
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -68,6 +106,7 @@ class MainActivity : ComponentActivity() {
         val libraryViewModel: QuestLibraryViewModel = viewModel {
             QuestLibraryViewModel(activity.filesDir, platformBridge)
         }
+        val inputSnapshot by inputTracker.snapshot.collectAsState()
         val openFlow = remember { MutableSharedFlow<Pair<String, InputStream>?>() }
         val saveFlow = remember { MutableSharedFlow<OutputStream?>() }
         val scope = rememberCoroutineScope()
@@ -126,6 +165,9 @@ class MainActivity : ComponentActivity() {
             saveFile = { name -> saveApkFile.launch(name) },
             openFlow = openFlow,
             saveFlow = saveFlow,
+            inputSnapshot = inputSnapshot,
+            inputCommands = inputTracker.commands,
+            onSelectInputMode = { mode -> inputTracker.selectMode(mode) },
         )
     }
 }

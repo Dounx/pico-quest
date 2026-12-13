@@ -36,6 +36,17 @@
     <string name="meta_step_signin">1. Sign in with Meta</string>
     <string name="meta_step_download">2. Download &amp; Auto-Patch</string>
     <string name="meta_step_play">3. Install &amp; Play on Pico Space Pro</string>
+    <string name="input_nav_item">Controls</string>
+    <string name="input_mode_eye_hand">Eye + Hand</string>
+    <string name="input_mode_controller">Controller</string>
+    <string name="input_mode_smartype">Smartype</string>
+    <string name="input_hint_eye_hand">Gaze + Pinch to select  •  Pinch &amp; Drag to scroll  •  Tap Back to return</string>
+    <string name="input_hint_controller">D-Pad / Stick: Navigate  •  A: Confirm  •  B: Back  •  X: Refresh  •  Y: Search  •  L1/R1: Tabs</string>
+    <string name="input_hint_smartype">Tab / Arrows: Focus  •  Enter: Confirm  •  Ctrl+F: Search  •  Ctrl+1/2/3: Tabs  •  Ctrl+R: Refresh  •  Esc: Back</string>
+    <string name="controls_title">Pico Space Pro Controls &amp; Device</string>
+    <string name="controls_grant_install">Allow APK Installation</string>
+    <string name="controls_install_ready">APK Installation Permission Granted</string>
+    <string name="action_back">Back</string>
     <string name="select_version_title">Select version</string>
     <string name="you_have_no_versions">You have no versions installed and overport release index is not available. Check your internet connection.</string>
     <string name="tag_experimental">experimental</string>

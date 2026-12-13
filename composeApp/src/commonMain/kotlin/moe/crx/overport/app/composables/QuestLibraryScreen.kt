@@ -60,11 +60,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.MetaSsoLoginView
+import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.model.AppInstallState
 import moe.crx.overport.app.model.InstallStage
 import moe.crx.overport.app.model.LibraryFilterMode
@@ -106,6 +108,7 @@ fun QuestLibraryScreen(
     snackbarHostState: SnackbarHostState,
     searchFocusRequester: FocusRequester = remember { FocusRequester() },
     gridState: LazyGridState = rememberLazyGridState(),
+    onSearchFocusChanged: (Boolean) -> Unit = {},
 ) {
     var showTokenDialog by remember { mutableStateOf(false) }
 
@@ -154,6 +157,7 @@ fun QuestLibraryScreen(
                 filterMode = viewModel.filterMode,
                 onFilterChange = { viewModel.filterMode = it },
                 searchFocusRequester = searchFocusRequester,
+                onSearchFocusChanged = onSearchFocusChanged,
             )
 
             when {
@@ -428,6 +432,7 @@ private fun SearchAndFilterRow(
     filterMode: LibraryFilterMode,
     onFilterChange: (LibraryFilterMode) -> Unit,
     searchFocusRequester: FocusRequester,
+    onSearchFocusChanged: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -450,7 +455,8 @@ private fun SearchAndFilterRow(
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .weight(1f)
-                .focusRequester(searchFocusRequester),
+                .focusRequester(searchFocusRequester)
+                .onFocusChanged { onSearchFocusChanged(it.isFocused) },
         )
 
         FilterChip(
@@ -483,12 +489,27 @@ private fun QuestAppCard(
     onInstallReady: () -> Unit,
     onLaunch: () -> Unit,
 ) {
+    val primaryCardAction: (() -> Unit)? = when (installState) {
+        is AppInstallState.Working -> null
+        AppInstallState.Installed -> onLaunch
+        is AppInstallState.ReadyToInstall -> onInstallReady
+        is AppInstallState.Exported -> onDownloadAndInstall
+        is AppInstallState.Failed -> onDownloadAndInstall
+        AppInstallState.Idle -> onDownloadAndInstall
+    }
+
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .picoSpatialInteractive(
+                shape = RoundedCornerShape(22.dp),
+                enabled = primaryCardAction != null,
+                onClick = primaryCardAction,
+            ),
     ) {
         Column(
             modifier = Modifier

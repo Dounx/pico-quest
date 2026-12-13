@@ -4,11 +4,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.input.picoSpatialInteractive
 import moe.crx.overport.app.util.PatchLocalizer.localizedPatch
 import moe.crx.overport.patches.PATCH_REPLACE_ICON_LABEL
 import moe.crx.overport.patching.Patch
@@ -51,19 +56,31 @@ fun ApplicationInfoContent(
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ApplicationInfo(
-                applicationName,
-                applicationPackage,
-                applicationVersion,
-                applicationIcon,
-                !enabledPatches.containsKey(PATCH_REPLACE_ICON_LABEL.name),
-                patchIconArgument != "icon",
-            )
+            FilledTonalButton(
+                modifier = Modifier.height(48.dp),
+                onClick = onCancel,
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(Res.string.action_back))
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                ApplicationInfo(
+                    applicationName,
+                    applicationPackage,
+                    applicationVersion,
+                    applicationIcon,
+                    !enabledPatches.containsKey(PATCH_REPLACE_ICON_LABEL.name),
+                    patchIconArgument != "icon",
+                )
+            }
         }
 
         Box(modifier = Modifier.weight(1f)) {
@@ -83,9 +100,13 @@ fun ApplicationInfoContent(
                                 togglePatch(it)
                             })
                         },
-                        modifier = Modifier.clickable {
-                            togglePatch(it)
-                        }
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                            .picoSpatialInteractive(
+                                shape = RoundedCornerShape(14.dp),
+                                enableScale = false,
+                                onClick = { togglePatch(it) },
+                            )
                     )
                     if (PATCH_REPLACE_ICON_LABEL == it) {
                         FadeVisibility(enabledPatches.containsKey(it.name)) {

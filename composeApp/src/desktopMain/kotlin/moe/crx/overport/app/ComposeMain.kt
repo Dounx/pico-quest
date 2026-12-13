@@ -22,6 +22,8 @@ import com.formdev.flatlaf.util.SystemFileChooser
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import moe.crx.overport.app.composables.AppContent
+import moe.crx.overport.app.input.InputDeviceSnapshot
+import moe.crx.overport.app.input.PicoInputMode
 import moe.crx.overport.app.model.MainViewModel
 import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.utils.DesktopUtil.defaultWorkspace
@@ -58,6 +60,7 @@ fun main(args: Array<String>) = application {
         val openFlow = remember { MutableSharedFlow<Pair<String, InputStream>?>() }
         val saveFlow = remember { MutableSharedFlow<OutputStream?>() }
         var lastOpenedDirectory by remember { mutableStateOf("") }
+        var desktopInputMode by remember { mutableStateOf(PicoInputMode.SMARTYPE_KEYBOARD) }
         val scope = rememberCoroutineScope()
 
         fun openFile(file: File?) {
@@ -143,6 +146,14 @@ fun main(args: Array<String>) = application {
                 },
                 openFlow = openFlow,
                 saveFlow = saveFlow,
+                inputSnapshot = InputDeviceSnapshot(
+                    activeMode = desktopInputMode,
+                    controllerConnected = false,
+                    smartypeConnected = true,
+                    smartypeDeviceName = "Desktop Keyboard",
+                    eyeHandAvailable = false,
+                ),
+                onSelectInputMode = { desktopInputMode = it },
             )
         }
     }
