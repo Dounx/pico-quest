@@ -22,9 +22,11 @@ class AndroidPlatformAppBridge(private val context: Context) : PlatformAppBridge
                 manufacturer.contains("bytedance") ||
                 model.contains("pico") ||
                 model.contains("space") ||
+                model.contains("swan") ||
                 device.contains("pico") ||
                 product.contains("spaceos") ||
-                product.contains("pico")
+                product.contains("pico") ||
+                product.contains("swan")
         }
 
     override val supportsDirectApkInstall: Boolean = true

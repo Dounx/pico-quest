@@ -2,8 +2,10 @@ package moe.crx.overport.app.composables
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -117,7 +119,9 @@ fun ControlsScreen(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             InputModeCard(
@@ -127,7 +131,7 @@ fun ControlsScreen(
                 icon = Icons.Default.PanTool,
                 selected = snapshot.activeMode == PicoInputMode.EYE_HAND,
                 onClick = { onSelectInputMode(PicoInputMode.EYE_HAND) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
 
             InputModeCard(
@@ -137,7 +141,7 @@ fun ControlsScreen(
                 icon = Icons.Default.SportsEsports,
                 selected = snapshot.activeMode == PicoInputMode.CONTROLLER,
                 onClick = { onSelectInputMode(PicoInputMode.CONTROLLER) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
 
             InputModeCard(
@@ -147,7 +151,7 @@ fun ControlsScreen(
                 icon = Icons.Default.Keyboard,
                 selected = snapshot.activeMode == PicoInputMode.SMARTYPE_KEYBOARD,
                 onClick = { onSelectInputMode(PicoInputMode.SMARTYPE_KEYBOARD) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }
     }

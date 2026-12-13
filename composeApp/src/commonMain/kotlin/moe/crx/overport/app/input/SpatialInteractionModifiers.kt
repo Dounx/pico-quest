@@ -31,6 +31,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 fun Modifier.picoSpatialInteractive(
@@ -91,6 +92,7 @@ fun Modifier.picoSpatialInteractive(
             enabled = enabled,
             interactionSource = interactionSource,
             indication = null,
+            role = Role.Button,
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()

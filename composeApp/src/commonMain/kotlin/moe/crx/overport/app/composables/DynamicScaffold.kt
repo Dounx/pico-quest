@@ -1,11 +1,13 @@
 package moe.crx.overport.app.composables
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -106,7 +108,7 @@ fun DynamicScaffold(
                 .padding(innerPadding)
         ) {
             if (isTablet && navigationItems.size > 1) {
-                NavigationRail {
+                NavigationRail(modifier = Modifier.width(104.dp)) {
                     navigationItems.forEachIndexed { index, item ->
                         NavigationRailItem(
                             icon = {
@@ -115,7 +117,7 @@ fun DynamicScaffold(
                                     contentDescription = item.name
                                 )
                             },
-                            label = { Text(item.name) },
+                            label = { Text(item.name, maxLines = 1) },
                             selected = selectedIndex == index,
                             onClick = { onSelectIndex(index) },
                             enabled = itemsEnabled
@@ -124,10 +126,8 @@ fun DynamicScaffold(
                 }
             }
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                navigationItems.forEachIndexed { index, item ->
-                    FadeVisibility(selectedIndex == index) {
-                        item.content()
-                    }
+                Crossfade(targetState = selectedIndex) { index ->
+                    navigationItems.getOrNull(index)?.content?.invoke()
                 }
             }
         }
