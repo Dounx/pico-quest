@@ -2,9 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
-    branches: [ master, main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 concurrency:
@@ -87,6 +88,38 @@ jobs:
       - name: Build PicoQuest Android Debug and Release APKs
         run: ./gradlew :composeApp:assembleDebug :composeApp:assembleRelease --stacktrace
 
+      - name: Prepare installable Pico Space Pro APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p dist
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > dist/release.keystore
+            SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+            BUILD_TOOLS_DIR="$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)"
+            "$BUILD_TOOLS_DIR/zipalign" -f -p 4 composeApp/build/outputs/apk/release/composeApp-release-unsigned.apk dist/aligned.apk
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --ks dist/release.keystore \
+              --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "pass:${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" \
+              --out dist/PicoQuest-pico-space-pro.apk \
+              dist/aligned.apk
+            rm -f dist/release.keystore dist/aligned.apk
+          else
+            cp composeApp/build/outputs/apk/debug/composeApp-debug.apk dist/PicoQuest-pico-space-pro.apk
+          fi
+
+      - name: Upload installable Pico Space Pro APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: picoquest-installable-apk
+          path: dist/PicoQuest-pico-space-pro.apk
+          retention-days: 14
+
       - name: Upload PicoQuest Debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -127,3 +160,98 @@ jobs:
       - name: Compile Desktop Kotlin target
         shell: bash
         run: ./gradlew :composeApp:compileKotlinDesktop --stacktrace
+
+  publish-release:
+    needs: [ test-and-cli, android-pico-space-pro, desktop-verify ]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Assemble release assets
+        id: meta
+        run: |
+          mkdir -p release-upload
+          APP_VERSION="$(grep '^appVersion=' gradle.properties | cut -d'=' -f2 | tr -d '\r')"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          CLI_JAR="$(ls release-artifacts/picoquest-cli-jar/*-all.jar | head -n 1)"
+          APK_FILE="release-artifacts/picoquest-installable-apk/PicoQuest-pico-space-pro.apk"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            IS_ROLLING="false"
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              IS_PRERELEASE="true"
+            else
+              IS_PRERELEASE="false"
+            fi
+            RELEASE_TITLE="PicoQuest ${RELEASE_TAG}"
+            ASSET_PREFIX="PicoQuest-${RELEASE_TAG}"
+          else
+            RELEASE_TAG="latest"
+            IS_ROLLING="true"
+            IS_PRERELEASE="true"
+            RELEASE_TITLE="PicoQuest Latest (${APP_VERSION}-main.${GITHUB_RUN_NUMBER})"
+            ASSET_PREFIX="PicoQuest-latest"
+          fi
+          cp "$APK_FILE" "release-upload/${ASSET_PREFIX}-pico-space-pro.apk"
+          cp "$CLI_JAR" "release-upload/${ASSET_PREFIX}-cli.jar"
+          (cd release-upload && sha256sum "${ASSET_PREFIX}-pico-space-pro.apk" "${ASSET_PREFIX}-cli.jar" > "${ASSET_PREFIX}-SHA256SUMS.txt")
+          {
+            echo "release_tag=${RELEASE_TAG}"
+            echo "release_title=${RELEASE_TITLE}"
+            echo "is_rolling=${IS_ROLLING}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+            echo "short_sha=${SHORT_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish rolling Latest GitHub Release
+        if: steps.meta.outputs.is_rolling == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh release delete latest --yes || true
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+          {
+            echo "Automated Latest channel build from \`${GITHUB_REF_NAME}\` (\`${{ steps.meta.outputs.short_sha }}\`, run #${GITHUB_RUN_NUMBER})."
+            echo ""
+            echo "### Recent Changes"
+            git log -n 10 --pretty=format:"- %h %s"
+          } > release-notes.md
+          gh release create latest release-upload/* \
+            --prerelease \
+            --title "${{ steps.meta.outputs.release_title }}" \
+            --notes-file release-notes.md
+
+      - name: Publish Stable GitHub Release
+        if: steps.meta.outputs.is_rolling == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRERELEASE_FLAG=""
+          LATEST_FLAG="--latest"
+          if [ "${{ steps.meta.outputs.is_prerelease }}" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+            LATEST_FLAG="--latest=false"
+          fi
+          if gh release view "${{ steps.meta.outputs.release_tag }}" >/dev/null 2>&1; then
+            gh release upload "${{ steps.meta.outputs.release_tag }}" release-upload/* --clobber
+          else
+            gh release create "${{ steps.meta.outputs.release_tag }}" release-upload/* \
+              $PRERELEASE_FLAG \
+              $LATEST_FLAG \
+              --title "${{ steps.meta.outputs.release_title }}" \
+              --generate-notes
+          fi
