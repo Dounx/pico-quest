@@ -1,29 +1,37 @@
 package moe.crx.overport.app.composables
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Park
-import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.AndroidPlatform
 import moe.crx.overport.app.getPlatform
 import moe.crx.overport.app.i18n.LocalAppStrings
-import moe.crx.overport.app.util.ModifierUtil.rounded
+import moe.crx.overport.app.input.picoSpatialInteractive
 import org.jetbrains.compose.ui.tooling.preview.Preview
-import java.util.*
-
-val isWinter = Calendar.getInstance().get(Calendar.MONTH).let { it == 0 || it == 1 || it == 11 }
 
 @Composable
 @Preview
@@ -32,78 +40,80 @@ fun StartingCard(
     currentString: String? = null,
     onCardClick: () -> Unit = {}
 ) {
-    val strokeColor = LocalContentColor.current
+    val strokeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
     val strings = LocalAppStrings.current
+    val cardShape = RoundedCornerShape(28.dp)
 
     Card(
+        shape = cardShape,
         modifier = Modifier
-            .padding(16.dp)
+            .padding(20.dp)
             .fillMaxSize()
             .drawBehind {
                 if (!showLoading) {
                     drawRoundRect(
                         color = strokeColor,
                         style = Stroke(
-                            width = 4.dp.toPx(),
+                            width = 2.5.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(
                                 floatArrayOf(
-                                    16.dp.toPx(),
-                                    16.dp.toPx()
-                                ), 16.dp.toPx()
+                                    14.dp.toPx(),
+                                    10.dp.toPx()
+                                ),
+                                0f,
                             )
                         ),
-                        cornerRadius = CornerRadius(32.dp.toPx())
+                        cornerRadius = CornerRadius(28.dp.toPx())
                     )
-                    if (isWinter) {
-                        drawRoundRect(
-                            color = Color(0xFFEF5350),
-                            style = Stroke(
-                                width = 4.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(
-                                    floatArrayOf(
-                                        16.dp.toPx(),
-                                        16.dp.toPx()
-                                    ), 0f
-                                )
-                            ),
-                            cornerRadius = CornerRadius(32.dp.toPx())
-                        )
-                    }
                 }
             }
-            .rounded(32.dp)
-            .clickable(!showLoading, onClick = onCardClick),
+            .picoSpatialInteractive(
+                shape = cardShape,
+                enabled = !showLoading,
+                enableScale = false,
+                onClick = if (!showLoading) onCardClick else null,
+            ),
         colors = CardDefaults.cardColors(
-            containerColor = Color.Transparent
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
         )
     ) {
         Column(
             modifier = Modifier
-                .padding(16.dp)
+                .padding(24.dp)
                 .fillMaxSize(),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!showLoading) {
-                Icon(
-                    if (isWinter) {
-                        Icons.Default.Park
-                    } else {
-                        Icons.Default.Download
-                    },
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(16.dp)
-                        .width(64.dp)
-                        .height(64.dp)
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                    modifier = Modifier.size(84.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.UploadFile,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.padding(top = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        text = strings.selectApkToBegin
+                        text = strings.selectApkToBegin,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (getPlatform() !is AndroidPlatform) {
                         Text(
-                            text = strings.orDragAndDrop
+                            text = strings.orDragAndDrop,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -116,7 +126,9 @@ fun StartingCard(
                         .height(96.dp)
                 )
                 Text(
-                    text = currentString ?: strings.decodingApk
+                    text = currentString ?: strings.decodingApk,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
