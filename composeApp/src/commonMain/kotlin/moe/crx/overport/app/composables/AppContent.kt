@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -128,6 +129,7 @@ fun AppContent(
             var focusSearchRequestToken by remember { mutableIntStateOf(0) }
             val searchFocusRequester = remember { FocusRequester() }
             val libraryGridState = rememberLazyGridState()
+            val patcherListState = rememberLazyListState()
             val controlsScrollState = rememberScrollState()
             val settingsScrollState = rememberScrollState()
             val hasBlockingOverlay = backHandlerRegistry.hasActiveOverlay ||
@@ -185,11 +187,16 @@ fun AppContent(
                         }
                     }
                     is PicoInputCommand.ScrollVertical -> {
-                        scope.launch {
-                            when (selectedTabIndex) {
-                                0 -> libraryGridState.scrollBy(command.deltaPx)
-                                2 -> controlsScrollState.scrollBy(command.deltaPx)
-                                3 -> settingsScrollState.scrollBy(command.deltaPx)
+                        if (!hasBlockingOverlay) {
+                            scope.launch {
+                                when (selectedTabIndex) {
+                                    0 -> libraryGridState.scrollBy(command.deltaPx)
+                                    1 -> if (viewModel.isApkLoaded()) {
+                                        patcherListState.scrollBy(command.deltaPx)
+                                    }
+                                    2 -> controlsScrollState.scrollBy(command.deltaPx)
+                                    3 -> settingsScrollState.scrollBy(command.deltaPx)
+                                }
                             }
                         }
                     }
@@ -230,6 +237,7 @@ fun AppContent(
                     openFlow = openFlow,
                     saveFlow = saveFlow,
                     foveationPreferences = foveationPreferences,
+                    patchListState = patcherListState,
                 )
             }
 

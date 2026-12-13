@@ -2,6 +2,8 @@ package moe.crx.overport.app.composables
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.SnackbarHostState
@@ -30,6 +32,7 @@ fun PatcherScreen(
     openFlow: MutableSharedFlow<Pair<String, InputStream>?>,
     saveFlow: MutableSharedFlow<OutputStream?>,
     foveationPreferences: FoveationPreferences = FoveationPreferences(),
+    patchListState: LazyListState = rememberLazyListState(),
 ) {
     val strings = LocalAppStrings.current
     val currentStrings by rememberUpdatedState(strings)
@@ -101,6 +104,7 @@ fun PatcherScreen(
             viewModel.currentAppVersion() ?: "",
             viewModel.currentAppIcon(),
             defaultFoveation = foveationPreferences,
+            listState = patchListState,
             onCancel = {
                 scope.launch {
                     viewModel.cancel()

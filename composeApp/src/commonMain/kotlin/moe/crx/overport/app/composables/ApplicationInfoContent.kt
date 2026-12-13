@@ -3,7 +3,9 @@ package moe.crx.overport.app.composables
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,6 +36,7 @@ fun ApplicationInfoContent(
     applicationVersion: String,
     applicationIcon: ImageBitmap? = null,
     defaultFoveation: FoveationPreferences = FoveationPreferences(),
+    listState: LazyListState = rememberLazyListState(),
     onCancel: () -> Unit = {},
     onConfirm: (Map<String, List<String>>) -> Unit = {}
 ) {
@@ -99,7 +102,7 @@ fun ApplicationInfoContent(
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            LazyColumn {
+            LazyColumn(state = listState) {
                 items(PatchStore.all()) {
                     ListItem(
                         headlineContent = {

@@ -165,12 +165,6 @@ class AndroidInputTracker(context: Context) : InputManager.InputDeviceListener {
             }
             isTouchpadOrMouse -> {
                 updateActiveMode(PicoInputMode.SMARTYPE_KEYBOARD)
-                if (event.action == MotionEvent.ACTION_SCROLL) {
-                    val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                    if (vScroll != 0f) {
-                        commands.tryEmit(PicoInputCommand.ScrollVertical(-vScroll * 96f))
-                    }
-                }
             }
             event.action == MotionEvent.ACTION_HOVER_MOVE || event.action == MotionEvent.ACTION_HOVER_ENTER -> {
                 if (!deviceClass.isController && !isTouchpadOrMouse) {
