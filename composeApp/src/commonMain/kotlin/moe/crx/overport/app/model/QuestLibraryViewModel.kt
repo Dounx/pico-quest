@@ -113,7 +113,7 @@ class QuestLibraryViewModel(
 ) : ViewModel() {
     private val sessionStore = MetaSessionStore(dataDirectory)
     private val activeJobs = mutableMapOf<String, Job>()
-    private val cancellingJobs = mutableMapOf<String, Job>()
+    private val appWorkMutexes = mutableMapOf<String, Mutex>()
     private val pendingReadyRestore = mutableMapOf<String, AppInstallState.ReadyToInstall>()
     private val runtimeCheckoutMutex = Mutex()
     private val coverLoadSemaphore = Semaphore(4)
@@ -249,13 +249,7 @@ class QuestLibraryViewModel(
     }
 
     fun cancelDownload(appId: String) {
-        val cancelled = activeJobs.remove(appId)
-        if (cancelled != null) {
-            cancelled.cancel()
-            if (!cancelled.isCompleted) {
-                cancellingJobs[appId] = cancelled
-            }
-        }
+        activeJobs.remove(appId)?.cancel()
         val readyFallback = pendingReadyRestore.remove(appId)
         if (appStates[appId] is AppInstallState.Working) {
             if (readyFallback != null) {
@@ -276,8 +270,6 @@ class QuestLibraryViewModel(
     fun signOut() {
         activeJobs.values.forEach { it.cancel() }
         activeJobs.clear()
-        cancellingJobs.values.forEach { it.cancel() }
-        cancellingJobs.clear()
         pendingReadyRestore.clear()
         refreshLibraryJob?.cancel()
         refreshLibraryJob = null
@@ -304,8 +296,6 @@ class QuestLibraryViewModel(
     override fun onCleared() {
         activeJobs.values.forEach { it.cancel() }
         activeJobs.clear()
-        cancellingJobs.values.forEach { it.cancel() }
-        cancellingJobs.clear()
         pendingReadyRestore.clear()
         refreshLibraryJob?.cancel()
         refreshInstalledJob?.cancel()
@@ -501,7 +491,7 @@ class QuestLibraryViewModel(
         }
 
         val sanitizedNamespace = "quest_${app.appId.replace(Regex("[^A-Za-z0-9._-]"), "_")}_${UUID.randomUUID().toString().take(8)}"
-        val previousCancellingJob = cancellingJobs[app.appId]
+        val appMutex = appWorkMutexes.getOrPut(app.appId) { Mutex() }
         var jobRef: Job? = null
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             var patcherContext: PatcherContext? = null
@@ -538,13 +528,10 @@ class QuestLibraryViewModel(
                     detail = WorkingDetail.CheckingRuntime,
                 )
 
-                previousCancellingJob?.join()
-                if (cancellingJobs[app.appId] === previousCancellingJob) {
-                    cancellingJobs.remove(app.appId)
-                }
-                ensureActive()
-
-                val downloadsRoot = File(dataDirectory, "quest_downloads/${app.appId}")
+                appMutex.withLock {
+                    try {
+                        ensureActive()
+                        val downloadsRoot = File(dataDirectory, "quest_downloads/${app.appId}")
                 val patchedRoot = File(dataDirectory, "quest_patched")
                 patchedRoot.mkdirs()
 
@@ -673,7 +660,13 @@ class QuestLibraryViewModel(
                         }
                     }
                 }
-                triggerInstall(app.appId, patchedApk, extraObbFiles, effectivePackage, session)
+                        triggerInstall(app.appId, patchedApk, extraObbFiles, effectivePackage, session)
+                    } finally {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            runCatching { patcherContext?.cleanup() }
+                        }
+                    }
+                }
             } catch (error: CancellationException) {
                 if (accountSession === session && appStates[app.appId] is AppInstallState.Working) {
                     val knownPackage = libraryApps.firstOrNull { it.appId == app.appId }?.packageName?.ifBlank { null }
@@ -696,12 +689,6 @@ class QuestLibraryViewModel(
                 if (activeJobs[app.appId] === jobRef) {
                     activeJobs.remove(app.appId)
                 }
-                withContext(NonCancellable + Dispatchers.IO) {
-                    runCatching { patcherContext?.cleanup() }
-                }
-                if (cancellingJobs[app.appId] === jobRef) {
-                    cancellingJobs.remove(app.appId)
-                }
             }
         }
         jobRef = job
@@ -715,17 +702,15 @@ class QuestLibraryViewModel(
             return
         }
         val session = accountSession ?: return
-        val previousCancellingJob = cancellingJobs[app.appId]
+        val appMutex = appWorkMutexes.getOrPut(app.appId) { Mutex() }
         pendingReadyRestore[app.appId] = ready
         var jobRef: Job? = null
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                previousCancellingJob?.join()
-                if (cancellingJobs[app.appId] === previousCancellingJob) {
-                    cancellingJobs.remove(app.appId)
+                appMutex.withLock {
+                    ensureActive()
+                    triggerInstall(app.appId, ready.patchedApk, ready.obbFiles, ready.packageName, session)
                 }
-                ensureActive()
-                triggerInstall(app.appId, ready.patchedApk, ready.obbFiles, ready.packageName, session)
             } catch (error: CancellationException) {
                 if (accountSession === session && appStates[app.appId] is AppInstallState.Working) {
                     appStates[app.appId] = ready
@@ -737,9 +722,6 @@ class QuestLibraryViewModel(
                 }
                 if (activeJobs[app.appId] === jobRef) {
                     activeJobs.remove(app.appId)
-                }
-                if (cancellingJobs[app.appId] === jobRef) {
-                    cancellingJobs.remove(app.appId)
                 }
             }
         }
