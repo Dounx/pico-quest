@@ -47,15 +47,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import moe.crx.overport.app.i18n.AppLanguageStore
 import moe.crx.overport.app.i18n.LocalAppLanguage
 import moe.crx.overport.app.i18n.LocalAppStrings
@@ -66,11 +64,10 @@ import moe.crx.overport.app.input.LocalPicoInputMode
 import moe.crx.overport.app.input.PicoInputCommand
 import moe.crx.overport.app.input.PicoInputMode
 import moe.crx.overport.app.input.picoGlobalShortcuts
-import moe.crx.overport.app.model.GithubRelease
+import moe.crx.overport.app.model.AppUpdateViewModel
 import moe.crx.overport.app.model.MainViewModel
 import moe.crx.overport.app.model.QuestLibraryViewModel
 import moe.crx.overport.app.theme.OverportTheme
-import moe.crx.overport.versions.VersionManager
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
 import overportapp.composeapp.generated.resources.picoquest_icon
@@ -94,6 +91,9 @@ fun AppContent(
     val languageStore = remember(viewModel.dataDirectory) { AppLanguageStore(viewModel.dataDirectory) }
     var currentLanguage by remember { mutableStateOf(languageStore.load()) }
     val strings = remember(currentLanguage) { stringsFor(currentLanguage) }
+    val updateViewModel: AppUpdateViewModel = viewModel {
+        AppUpdateViewModel(viewModel.dataDirectory, libraryViewModel.platformBridge)
+    }
 
     LaunchedEffect(currentLanguage) {
         Locale.setDefault(currentLanguage.locale)
@@ -218,20 +218,12 @@ fun AppContent(
                 SettingsScreen(
                     platformBridge = libraryViewModel.platformBridge,
                     metaAccountDisplayName = libraryViewModel.accountSession?.displayName,
+                    updateViewModel = updateViewModel,
                     onSelectLanguage = { selected ->
                         currentLanguage = selected
                         languageStore.save(selected)
                     },
                 )
-            }
-
-            var versionToUpdate by remember { mutableStateOf<GithubRelease?>(null) }
-            val urlHandler = LocalUriHandler.current
-
-            LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) {
-                    versionToUpdate = viewModel.versionToUpdate()
-                }
             }
 
             val modeIcon = when (inputSnapshot.activeMode) {
@@ -290,19 +282,18 @@ fun AppContent(
                                 modifier = Modifier.padding(end = 8.dp),
                             )
 
-                            val isUpdateAvailable =
-                                versionToUpdate?.name != null && versionToUpdate?.name != VersionManager.VERSION
-                            FadeVisibility(isUpdateAvailable) {
+                            val availableUpdate = updateViewModel.availableUpdate()
+                            FadeVisibility(availableUpdate != null) {
                                 FilledTonalButton(
                                     modifier = Modifier.padding(8.dp, 0.dp),
-                                    onClick = { versionToUpdate?.htmlUrl?.let { urlHandler.openUri(it) } }
+                                    onClick = { updateViewModel.openDialog() }
                                 ) {
                                     Icon(
                                         Icons.Default.CloudDownload,
                                         contentDescription = null,
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(strings.updateAvailable)
+                                    Text("${strings.updateAvailable} v${availableUpdate?.version ?: ""}")
                                 }
                             }
                         },
@@ -316,6 +307,13 @@ fun AppContent(
                 onSelectIndex = { selectedTabIndex = it },
                 itemsEnabled = tabsEnabled,
             )
+
+            if (updateViewModel.showUpdateDialog) {
+                AppUpdateDialog(
+                    updateViewModel = updateViewModel,
+                    supportsDirectInstall = libraryViewModel.platformBridge.supportsDirectApkInstall,
+                )
+            }
         }
     }
 }

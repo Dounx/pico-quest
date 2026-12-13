@@ -1,0 +1,202 @@
+package moe.crx.overport.app.composables
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import moe.crx.overport.app.i18n.LocalAppStrings
+import moe.crx.overport.app.model.AppUpdateState
+import moe.crx.overport.app.model.AppUpdateViewModel
+
+@Composable
+fun AppUpdateDialog(
+    updateViewModel: AppUpdateViewModel,
+    supportsDirectInstall: Boolean,
+) {
+    val strings = LocalAppStrings.current
+    val update = updateViewModel.availableUpdate() ?: return
+    val state = updateViewModel.updateState
+
+    AlertDialog(
+        onDismissRequest = {
+            if (state !is AppUpdateState.Downloading) {
+                updateViewModel.dismissDialog()
+            }
+        },
+        icon = {
+            Icon(
+                imageVector = Icons.Default.CloudDownload,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(strings.updateAvailableVersion)
+                Text(
+                    text = "v${updateViewModel.currentVersion} -> v${update.version}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp),
+                ) {
+                    Text(
+                        text = update.changelog.ifBlank { strings.updateNoChangelog },
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .padding(14.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+
+                when (state) {
+                    is AppUpdateState.Downloading -> {
+                        val percent = (state.progress * 100f).toInt()
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = strings.updateDownloading,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = "$percent%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { state.progress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+
+                    is AppUpdateState.ReadyToInstall -> {
+                        if (state.needsPermission) {
+                            Text(
+                                text = strings.metaInstallPermissionHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                    }
+
+                    is AppUpdateState.Exported -> {
+                        Text(
+                            text = "${strings.updateSavedLocally}: ${state.apkFile.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+
+                    is AppUpdateState.Error -> {
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+
+                    else -> {}
+                }
+            }
+        },
+        dismissButton = {
+            if (state !is AppUpdateState.Downloading) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { updateViewModel.skipCurrentUpdate() }) {
+                        Text(strings.updateSkipVersion)
+                    }
+                    TextButton(onClick = { updateViewModel.dismissDialog() }) {
+                        Text(strings.updateLater)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (state) {
+                is AppUpdateState.Downloading -> {
+                    Button(
+                        enabled = false,
+                        modifier = Modifier.height(48.dp),
+                        onClick = {},
+                    ) {
+                        Text(strings.updateDownloading)
+                    }
+                }
+
+                is AppUpdateState.ReadyToInstall -> {
+                    Button(
+                        modifier = Modifier.height(48.dp),
+                        onClick = { updateViewModel.installDownloadedUpdate() },
+                    ) {
+                        Icon(Icons.Default.InstallMobile, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.updateInstallNow)
+                    }
+                }
+
+                else -> {
+                    val canDownloadApk = supportsDirectInstall && !update.apkDownloadUrl.isNullOrBlank()
+                    Button(
+                        modifier = Modifier.height(48.dp),
+                        onClick = {
+                            if (canDownloadApk) {
+                                updateViewModel.downloadAndInstallUpdate()
+                            } else {
+                                updateViewModel.openReleasePage()
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (canDownloadApk) Icons.Default.CloudDownload else Icons.Default.OpenInBrowser,
+                            contentDescription = null,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (canDownloadApk) strings.updateDownloadInstall else strings.updateOpenRelease)
+                    }
+                }
+            }
+        },
+    )
+}

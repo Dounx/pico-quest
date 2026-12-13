@@ -12,18 +12,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,6 +45,8 @@ import moe.crx.overport.app.i18n.AppLanguage
 import moe.crx.overport.app.i18n.LocalAppLanguage
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.picoSpatialInteractive
+import moe.crx.overport.app.model.AppUpdateState
+import moe.crx.overport.app.model.AppUpdateViewModel
 import moe.crx.overport.versions.VersionManager
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
@@ -45,6 +56,7 @@ import overportapp.composeapp.generated.resources.picoquest_icon
 fun SettingsScreen(
     platformBridge: PlatformAppBridge,
     metaAccountDisplayName: String?,
+    updateViewModel: AppUpdateViewModel,
     onSelectLanguage: (AppLanguage) -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -119,6 +131,11 @@ fun SettingsScreen(
             }
         }
 
+        AppUpdateSectionCard(
+            updateViewModel = updateViewModel,
+            supportsDirectInstall = platformBridge.supportsDirectApkInstall,
+        )
+
         Card(
             shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -166,6 +183,208 @@ fun SettingsScreen(
                     value = metaAccountDisplayName ?: strings.settingsNotSignedIn,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateSectionCard(
+    updateViewModel: AppUpdateViewModel,
+    supportsDirectInstall: Boolean,
+) {
+    val strings = LocalAppStrings.current
+    val state = updateViewModel.updateState
+    val prefs = updateViewModel.preferences
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.updateSectionTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = strings.updateSectionSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                val isBusy = state is AppUpdateState.Checking || state is AppUpdateState.Downloading
+                FilledTonalButton(
+                    modifier = Modifier.height(48.dp),
+                    enabled = !isBusy,
+                    onClick = { updateViewModel.checkForUpdates(userInitiated = true) },
+                ) {
+                    if (state is AppUpdateState.Checking) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = null)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (state is AppUpdateState.Checking) strings.updateChecking else strings.updateCheckNow)
+                }
+            }
+
+            when (state) {
+                is AppUpdateState.UpToDate -> {
+                    Text(
+                        text = "${strings.updateUpToDate} (v${state.currentVersion})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                is AppUpdateState.Available -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${strings.updateAvailableVersion}: v${state.update.version}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Button(
+                            modifier = Modifier.height(48.dp),
+                            onClick = { updateViewModel.openDialog() },
+                        ) {
+                            Icon(Icons.Default.CloudDownload, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (supportsDirectInstall && !state.update.apkDownloadUrl.isNullOrBlank()) {
+                                    strings.updateDownloadInstall
+                                } else {
+                                    strings.updateOpenRelease
+                                }
+                            )
+                        }
+                    }
+                }
+
+                is AppUpdateState.Downloading -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "${strings.updateDownloading} ${(state.progress * 100f).toInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        LinearProgressIndicator(
+                            progress = { state.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                is AppUpdateState.ReadyToInstall -> {
+                    Button(
+                        modifier = Modifier.height(48.dp),
+                        onClick = { updateViewModel.installDownloadedUpdate() },
+                    ) {
+                        Text(strings.updateInstallNow)
+                    }
+                }
+
+                is AppUpdateState.Exported -> {
+                    Text(
+                        text = "${strings.updateSavedLocally}: ${state.apkFile.name}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                is AppUpdateState.Error -> {
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                AppUpdateState.Idle, AppUpdateState.Checking -> {}
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+            UpdateToggleRow(
+                title = strings.updateAutoCheckLabel,
+                subtitle = strings.updateAutoCheckDesc,
+                checked = prefs.autoCheckOnStartup,
+                onCheckedChange = { updateViewModel.setAutoCheckOnStartup(it) },
+            )
+
+            UpdateToggleRow(
+                title = strings.updatePrereleaseLabel,
+                subtitle = strings.updatePrereleaseDesc,
+                checked = prefs.includePrereleases,
+                onCheckedChange = { updateViewModel.setIncludePrereleases(it) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .picoSpatialInteractive(
+                shape = RoundedCornerShape(14.dp),
+                enableScale = false,
+                onClick = { onCheckedChange(!checked) },
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+            )
         }
     }
 }

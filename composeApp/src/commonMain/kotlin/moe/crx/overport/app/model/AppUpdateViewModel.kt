@@ -1,0 +1,227 @@
+package moe.crx.overport.app.model
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import moe.crx.overport.app.ApkInstallResult
+import moe.crx.overport.app.PlatformAppBridge
+import moe.crx.overport.update.AppUpdateClient
+import moe.crx.overport.update.AppUpdateInfo
+import moe.crx.overport.update.UpdateCheckResult
+import moe.crx.overport.update.UpdatePreferences
+import moe.crx.overport.update.UpdatePreferencesStore
+import moe.crx.overport.versions.VersionManager
+import java.io.File
+
+sealed class AppUpdateState {
+    data object Idle : AppUpdateState()
+    data object Checking : AppUpdateState()
+    data class UpToDate(val currentVersion: String) : AppUpdateState()
+    data class Available(val update: AppUpdateInfo) : AppUpdateState()
+    data class Downloading(
+        val update: AppUpdateInfo,
+        val progress: Float,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+    ) : AppUpdateState()
+    data class ReadyToInstall(
+        val update: AppUpdateInfo,
+        val apkFile: File,
+        val needsPermission: Boolean = false,
+    ) : AppUpdateState()
+    data class Exported(
+        val update: AppUpdateInfo,
+        val apkFile: File,
+    ) : AppUpdateState()
+    data class Error(val message: String) : AppUpdateState()
+}
+
+class AppUpdateViewModel(
+    private val dataDirectory: File,
+    private val platformBridge: PlatformAppBridge,
+    private val updateClient: AppUpdateClient = AppUpdateClient(),
+) : ViewModel() {
+    companion object {
+        private const val SELF_PACKAGE_NAME = "moe.crx.overport.app"
+    }
+
+    private val preferencesStore = UpdatePreferencesStore(dataDirectory)
+
+    var preferences by mutableStateOf(preferencesStore.load())
+        private set
+
+    var updateState by mutableStateOf<AppUpdateState>(AppUpdateState.Idle)
+        private set
+
+    var showUpdateDialog by mutableStateOf(false)
+        private set
+
+    val currentVersion: String = VersionManager.VERSION
+
+    init {
+        if (preferences.autoCheckOnStartup) {
+            checkForUpdates(userInitiated = false)
+        }
+    }
+
+    fun availableUpdate(): AppUpdateInfo? {
+        return when (val state = updateState) {
+            is AppUpdateState.Available -> state.update
+            is AppUpdateState.Downloading -> state.update
+            is AppUpdateState.ReadyToInstall -> state.update
+            is AppUpdateState.Exported -> state.update
+            else -> null
+        }
+    }
+
+    fun openDialog() {
+        if (availableUpdate() != null) {
+            showUpdateDialog = true
+        }
+    }
+
+    fun dismissDialog() {
+        showUpdateDialog = false
+    }
+
+    fun setAutoCheckOnStartup(enabled: Boolean) {
+        preferences = preferences.copy(autoCheckOnStartup = enabled)
+        preferencesStore.save(preferences)
+    }
+
+    fun setIncludePrereleases(enabled: Boolean) {
+        preferences = preferences.copy(includePrereleases = enabled)
+        preferencesStore.save(preferences)
+    }
+
+    fun skipCurrentUpdate() {
+        val update = availableUpdate() ?: return
+        preferences = preferences.copy(skippedVersion = update.version)
+        preferencesStore.save(preferences)
+        showUpdateDialog = false
+    }
+
+    fun checkForUpdates(userInitiated: Boolean) {
+        if (updateState is AppUpdateState.Checking || updateState is AppUpdateState.Downloading) {
+            return
+        }
+        viewModelScope.launch {
+            updateState = AppUpdateState.Checking
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    updateClient.checkForUpdate(
+                        currentVersion = currentVersion,
+                        includePrereleases = preferences.includePrereleases,
+                    )
+                }
+            }.onSuccess { result ->
+                when (result) {
+                    is UpdateCheckResult.UpToDate -> {
+                        updateState = AppUpdateState.UpToDate(result.currentVersion)
+                    }
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        updateState = AppUpdateState.Available(result.update)
+                        val isSkipped = !userInitiated && preferences.skippedVersion == result.update.version
+                        if (userInitiated || !isSkipped) {
+                            showUpdateDialog = true
+                        }
+                    }
+                }
+            }.onFailure { error ->
+                if (userInitiated) {
+                    updateState = AppUpdateState.Error(error.message ?: "Unable to check for updates.")
+                } else {
+                    updateState = AppUpdateState.Idle
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val update = availableUpdate() ?: return
+        if (updateState is AppUpdateState.Downloading) {
+            return
+        }
+
+        if (!platformBridge.supportsDirectApkInstall || update.apkDownloadUrl.isNullOrBlank()) {
+            if (update.releaseUrl.isNotBlank()) {
+                platformBridge.openExternalUrl(update.releaseUrl)
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            updateState = AppUpdateState.Downloading(
+                update = update,
+                progress = 0f,
+                downloadedBytes = 0L,
+                totalBytes = update.apkSizeBytes,
+            )
+
+            runCatching {
+                val updatesDir = File(dataDirectory, "updates")
+                withContext(Dispatchers.IO) {
+                    updateClient.downloadUpdateApk(update, updatesDir) { downloaded, total ->
+                        val fraction = if (total > 0L) {
+                            (downloaded.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        updateState = AppUpdateState.Downloading(
+                            update = update,
+                            progress = fraction,
+                            downloadedBytes = downloaded,
+                            totalBytes = total,
+                        )
+                    }
+                }
+            }.onSuccess { apkFile ->
+                triggerInstall(update, apkFile)
+            }.onFailure { error ->
+                updateState = AppUpdateState.Error(error.message ?: "Failed to download update.")
+            }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val ready = updateState as? AppUpdateState.ReadyToInstall ?: return
+        triggerInstall(ready.update, ready.apkFile)
+    }
+
+    fun openReleasePage() {
+        val url = availableUpdate()?.releaseUrl ?: return
+        if (url.isNotBlank()) {
+            platformBridge.openExternalUrl(url)
+        }
+    }
+
+    private fun triggerInstall(update: AppUpdateInfo, apkFile: File) {
+        when (val result = platformBridge.installPatchedApk(apkFile, emptyList(), SELF_PACKAGE_NAME)) {
+            ApkInstallResult.LaunchedInstaller -> {
+                updateState = AppUpdateState.ReadyToInstall(
+                    update = update,
+                    apkFile = apkFile,
+                    needsPermission = false,
+                )
+            }
+            ApkInstallResult.NeedsInstallPermission -> {
+                updateState = AppUpdateState.ReadyToInstall(
+                    update = update,
+                    apkFile = apkFile,
+                    needsPermission = true,
+                )
+            }
+            is ApkInstallResult.ExportedLocally -> {
+                updateState = AppUpdateState.Exported(update, result.apkFile)
+            }
+            is ApkInstallResult.Failed -> {
+                updateState = AppUpdateState.Error(result.message)
+            }
+        }
+    }
+}
