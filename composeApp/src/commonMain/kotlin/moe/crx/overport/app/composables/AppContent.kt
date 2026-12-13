@@ -261,6 +261,7 @@ fun AppContent(
                     snackbarHostState = snackbarHostState,
                     searchFocusRequester = searchFocusRequester,
                     focusSearchRequestToken = focusSearchRequestToken,
+                    onConsumeFocusSearchRequest = { focusSearchRequestToken = 0 },
                     gridState = libraryGridState,
                     onSearchFocusChanged = { focused -> isSearchFocused = focused },
                 )

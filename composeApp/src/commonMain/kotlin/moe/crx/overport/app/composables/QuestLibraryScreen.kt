@@ -99,6 +99,7 @@ fun QuestLibraryScreen(
     snackbarHostState: SnackbarHostState,
     searchFocusRequester: FocusRequester = remember { FocusRequester() },
     focusSearchRequestToken: Int = 0,
+    onConsumeFocusSearchRequest: () -> Unit = {},
     gridState: LazyGridState = rememberLazyGridState(),
     onSearchFocusChanged: (Boolean) -> Unit = {},
 ) {
@@ -157,6 +158,7 @@ fun QuestLibraryScreen(
                 onFilterChange = { viewModel.filterMode = it },
                 searchFocusRequester = searchFocusRequester,
                 focusSearchRequestToken = focusSearchRequestToken,
+                onConsumeFocusSearchRequest = onConsumeFocusSearchRequest,
                 onSearchFocusChanged = onSearchFocusChanged,
             )
 
@@ -535,6 +537,7 @@ private fun SearchAndFilterRow(
     onFilterChange: (LibraryFilterMode) -> Unit,
     searchFocusRequester: FocusRequester,
     focusSearchRequestToken: Int,
+    onConsumeFocusSearchRequest: () -> Unit,
     onSearchFocusChanged: (Boolean) -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -547,6 +550,7 @@ private fun SearchAndFilterRow(
     LaunchedEffect(focusSearchRequestToken) {
         if (focusSearchRequestToken > 0) {
             runCatching { searchFocusRequester.requestFocus() }
+            onConsumeFocusSearchRequest()
         }
     }
 
