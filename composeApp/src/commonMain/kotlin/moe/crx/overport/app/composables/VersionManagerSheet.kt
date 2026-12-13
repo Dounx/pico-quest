@@ -23,11 +23,17 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val strings = LocalAppStrings.current
     val backRegistry = LocalOverlayBackHandlerRegistry.current
+    val currentOnSelected by rememberUpdatedState(onSelected)
     val currentOnCancel by rememberUpdatedState(onCancel)
     val scope = rememberCoroutineScope()
     var selectionTriggered by remember { mutableStateOf(false) }
+    var isDisposed by remember { mutableStateOf(false) }
     var loadedReleases by remember {
         mutableStateOf<Pair<List<OverportRelease>, List<OverportRelease>>?>(null)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { isDisposed = true }
     }
 
     DisposableEffect(backRegistry) {
@@ -104,10 +110,12 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
                         }
                         selectionTriggered = true
                         scope.launch {
-                            sheetState.hide()
-                        }.invokeOnCompletion { cause ->
-                            if (cause == null) {
-                                onSelected(release.version)
+                            try {
+                                sheetState.hide()
+                            } finally {
+                                if (!isDisposed) {
+                                    currentOnSelected(release.version)
+                                }
                             }
                         }
                     }
