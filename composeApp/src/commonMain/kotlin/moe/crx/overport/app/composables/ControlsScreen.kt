@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -37,7 +38,6 @@ import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.input.LocalInputSnapshot
 import moe.crx.overport.app.input.PicoInputMode
-import moe.crx.overport.app.input.picoSpatialInteractive
 
 @Composable
 fun ControlsScreen(
@@ -161,62 +161,49 @@ private fun InputModeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            }
-        ),
-        modifier = modifier.picoSpatialInteractive(
-            shape = RoundedCornerShape(22.dp),
-            onClick = onClick,
-        ),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    SpatialSelectableCard(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        cornerRadius = 22.dp,
+        unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentPadding = PaddingValues(20.dp),
+        verticalSpacing = 10.dp,
+    ) { colors ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(30.dp),
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.accentColor,
+                modifier = Modifier.size(30.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.titleColor,
                 )
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                    )
-                }
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.accentColor,
+                )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+            SpatialSelectedCheckBadge(
+                selected = selected,
+                contentDescription = null,
+                tint = colors.titleColor,
+                iconSize = 20.dp,
             )
         }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.subtitleColor,
+        )
     }
 }

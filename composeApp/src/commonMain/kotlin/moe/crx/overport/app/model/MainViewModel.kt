@@ -10,12 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import moe.crx.overport.app.decodeBitmap
 import moe.crx.overport.patches.IconResizer
 import moe.crx.overport.patches.PLATFORM_ICON_RESIZER
 import moe.crx.overport.patching.PatcherContext
-import moe.crx.overport.utils.HttpUtil.download
 import moe.crx.overport.versions.VersionManager
 import java.io.File
 import java.io.FileInputStream
@@ -31,11 +29,6 @@ enum class PatcherProgressStage {
 }
 
 class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) : ViewModel() {
-    companion object {
-        private val json = Json { ignoreUnknownKeys = true }
-        const val RELEASES_URL = "https://api.github.com/repos/Dounx/pico-quest/releases"
-    }
-
     init {
         PLATFORM_ICON_RESIZER = platformIconResizer
     }
@@ -155,13 +148,5 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
             }
         }
         super.onCleared()
-    }
-
-    fun versionToUpdate(): GithubRelease? {
-        return runCatching {
-            json
-                .decodeFromString<List<GithubRelease>>(String(download(RELEASES_URL)))
-                .reduceOrNull { left, right -> if (left.publishedAt > right.publishedAt) left else right }
-        }.getOrNull()
     }
 }

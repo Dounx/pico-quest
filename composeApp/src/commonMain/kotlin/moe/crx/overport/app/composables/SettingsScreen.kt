@@ -1,6 +1,7 @@
 package moe.crx.overport.app.composables
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -13,6 +14,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -293,64 +295,37 @@ private fun FoveatedRenderingSectionCard(
                 )
                 modes.forEach { (mode, title, desc) ->
                     val selected = preferences.mode == mode
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
-                            }
-                        ),
+                    SpatialSelectableCard(
+                        selected = selected,
+                        onClick = { onUpdatePreferences(preferences.copy(mode = mode)) },
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .picoSpatialInteractive(
-                                shape = RoundedCornerShape(16.dp),
-                                onClick = { onUpdatePreferences(preferences.copy(mode = mode)) },
-                            ),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .fillMaxHeight(),
+                        cornerRadius = 16.dp,
+                    ) { colors ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = strings.settingsLanguageActive,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
                             Text(
-                                text = desc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.titleColor,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SpatialSelectedCheckBadge(
+                                selected = selected,
+                                contentDescription = strings.settingsLanguageActive,
+                                tint = colors.titleColor,
                             )
                         }
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.subtitleColor,
+                        )
                     }
                 }
             }
@@ -640,64 +615,37 @@ private fun AppUpdateSectionCard(
                 )
                 channels.forEach { (channel, title, desc) ->
                     val selected = prefs.channel == channel
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
-                            }
-                        ),
+                    SpatialSelectableCard(
+                        selected = selected,
+                        onClick = { updateViewModel.setUpdateChannel(channel) },
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .picoSpatialInteractive(
-                                shape = RoundedCornerShape(16.dp),
-                                onClick = { updateViewModel.setUpdateChannel(channel) },
-                            ),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .fillMaxHeight(),
+                        cornerRadius = 16.dp,
+                    ) { colors ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = strings.settingsLanguageActive,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
                             Text(
-                                text = desc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.titleColor,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SpatialSelectedCheckBadge(
+                                selected = selected,
+                                contentDescription = strings.settingsLanguageActive,
+                                tint = colors.titleColor,
                             )
                         }
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.subtitleColor,
+                        )
                     }
                 }
             }
@@ -765,85 +713,73 @@ private fun LanguageOptionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            }
-        ),
-        modifier = modifier.picoSpatialInteractive(
-            shape = RoundedCornerShape(18.dp),
-            onClick = onClick,
-        ),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    val badgeContainer by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        animationSpec = tween(200),
+        label = "languageBadgeBg",
+    )
+    val badgeContent by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(200),
+        label = "languageBadgeFg",
+    )
+
+    SpatialSelectableCard(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(18.dp),
+        verticalSpacing = 10.dp,
+    ) { colors ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = badgeContainer,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                ) {
-                    Text(
-                        text = language.badge,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-
-                if (selected) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = activeLabel,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                Text(
+                    text = language.badge,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeContent,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
             }
 
-            Text(
-                text = language.nativeName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-            )
-
-            Spacer(Modifier.height(2.dp))
-
-            Text(
-                text = if (selected) activeLabel else language.englishName,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+            SpatialSelectedCheckBadge(
+                selected = selected,
+                contentDescription = activeLabel,
+                tint = colors.titleColor,
+                iconSize = 22.dp,
             )
         }
+
+        Text(
+            text = language.nativeName,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.titleColor,
+        )
+
+        Spacer(Modifier.height(2.dp))
+
+        Text(
+            text = if (selected) activeLabel else language.englishName,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.subtitleColor,
+        )
     }
 }
 
