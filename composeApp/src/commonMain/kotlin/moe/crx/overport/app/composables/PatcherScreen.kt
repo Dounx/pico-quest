@@ -8,8 +8,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.crx.overport.app.model.MainViewModel
 import moe.crx.overport.foveation.FoveationPreferences
 import moe.crx.overport.utils.CantCheckoutException
@@ -29,16 +32,25 @@ fun PatcherScreen(
     foveationPreferences: FoveationPreferences = FoveationPreferences(),
 ) {
     val scope = rememberCoroutineScope()
-    var inputFile by rememberSaveable { mutableStateOf<Pair<String, InputStream>?>(null) }
+    var inputFile by remember { mutableStateOf<Pair<String, InputStream>?>(null) }
     var errorMessage by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var patches by remember { mutableStateOf<Map<String, List<String>>>(mapOf()) }
 
     val inProgress = viewModel.working || viewModel.isApkLoaded()
     val isPatcherVisible = !viewModel.working && viewModel.isApkLoaded()
 
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { inputFile?.second?.close() }
+        }
+    }
+
     LaunchedEffect(openFlow) {
-        openFlow.collect {
-            inputFile = it
+        openFlow.collect { incoming ->
+            if (incoming?.second !== inputFile?.second) {
+                runCatching { inputFile?.second?.close() }
+            }
+            inputFile = incoming
         }
     }
 
@@ -48,15 +60,20 @@ fun PatcherScreen(
             try {
                 viewModel.process(patches)
                 viewModel.export(outputStream)
+                runCatching { outputStream.flush() }
                 scope.launch {
                     snackbarHostState.showSnackbar(getString(Res.string.apk_file_exported))
                 }
+            } catch (ex: CancellationException) {
+                throw ex
             } catch (ex: Throwable) {
                 ex.printStackTrace()
                 errorMessage = getString(Res.string.unknown_error) to ex.stackTraceToString()
             } finally {
-                viewModel.cancel()
-                //outputStream.close()
+                withContext(NonCancellable) {
+                    runCatching { outputStream.close() }
+                    runCatching { viewModel.cancel() }
+                }
             }
         }
     }
@@ -90,7 +107,7 @@ fun PatcherScreen(
         VersionManagerSheet(
             viewModel,
             onCancel = {
-                inputFile?.second?.close()
+                runCatching { inputFile?.second?.close() }
                 inputFile = null
             },
             onSelected = {
@@ -99,16 +116,21 @@ fun PatcherScreen(
                     try {
                         viewModel.checkout(it, name)
                         viewModel.prepare(stream)
+                    } catch (ex: CancellationException) {
+                        withContext(NonCancellable) {
+                            runCatching { viewModel.cancel() }
+                        }
+                        throw ex
                     } catch (_: CantCheckoutException) {
-                        viewModel.cancel()
+                        runCatching { viewModel.cancel() }
                         errorMessage =
                             getString(Res.string.cant_checkout_title) to getString(Res.string.cant_checkout_message)
                     } catch (ex: Throwable) {
                         ex.printStackTrace()
-                        viewModel.cancel()
+                        runCatching { viewModel.cancel() }
                         errorMessage = getString(Res.string.unknown_error) to ex.stackTraceToString()
                     } finally {
-                        stream.close()
+                        runCatching { stream.close() }
                         inputFile = null
                     }
                 }

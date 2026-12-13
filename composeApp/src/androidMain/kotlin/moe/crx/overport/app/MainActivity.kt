@@ -136,14 +136,16 @@ class MainActivity : ComponentActivity() {
         val openApkFile = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
         ) { uri ->
-            if (uri == null) {
+            val stream = uri?.let {
+                runCatching { activity.contentResolver.openInputStream(it) }.getOrNull()
+            }
+            if (uri == null || stream == null) {
                 scope.launch {
                     openFlow.emit(null)
                 }
                 return@rememberLauncherForActivityResult
             }
 
-            val stream = activity.contentResolver.openInputStream(uri) ?: return@rememberLauncherForActivityResult
             val fileName = uri.lastPathSegment?.substringAfter(':') ?: "application.apk"
 
             scope.launch {
@@ -154,14 +156,15 @@ class MainActivity : ComponentActivity() {
         val saveApkFile = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument(APK_MIMETYPE)
         ) { uri ->
-            if (uri == null) {
+            val stream = uri?.let {
+                runCatching { activity.contentResolver.openOutputStream(it) }.getOrNull()
+            }
+            if (uri == null || stream == null) {
                 scope.launch {
                     saveFlow.emit(null)
                 }
                 return@rememberLauncherForActivityResult
             }
-
-            val stream = activity.contentResolver.openOutputStream(uri) ?: return@rememberLauncherForActivityResult
 
             scope.launch {
                 saveFlow.emit(stream)

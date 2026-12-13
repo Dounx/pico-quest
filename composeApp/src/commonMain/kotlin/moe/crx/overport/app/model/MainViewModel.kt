@@ -5,7 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import moe.crx.overport.app.decodeBitmap
@@ -32,6 +35,7 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
     }
 
     private var patcherState by mutableStateOf<PatcherContext?>(null)
+    private var cachedAppIcon by mutableStateOf<ImageBitmap?>(null)
     var versionManager by mutableStateOf(VersionManager(dataDirectory))
         private set
     var working by mutableStateOf(false)
@@ -41,35 +45,52 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
     var currentProgressFloat by mutableStateOf<Float?>(null)
         private set
 
-    private suspend fun usePatcher(block: suspend PatcherContext.() -> Unit) {
+    private suspend fun <T> usePatcher(
+        progressText: String,
+        progressFloat: Float,
+        block: PatcherContext.() -> T,
+    ): T? {
         working = true
-        withContext(Dispatchers.IO) {
-            patcherState?.block()
+        currentProgress = progressText
+        currentProgressFloat = progressFloat
+        return try {
+            val state = patcherState ?: return null
+            withContext(Dispatchers.IO) {
+                state.block()
+            }
+        } finally {
+            working = false
+            currentProgress = null
         }
-        working = false
-        currentProgress = null
     }
 
     suspend fun checkout(overportVersion: String, fileName: String) {
+        cachedAppIcon = null
         patcherState = PatcherContext(
             overportVersion,
             dataDirectory,
             fileName,
             ""
         )
-        usePatcher {
-            currentProgress = getString(Res.string.progress_preparing)
-            currentProgressFloat = 0.0f
+        val label = getString(Res.string.progress_preparing)
+        usePatcher(label, 0.0f) {
             checkout()
         }
     }
 
     suspend fun prepare(inputStream: InputStream) {
-        usePatcher {
-            currentProgress = getString(Res.string.progress_decompiling)
-            currentProgressFloat = 0.25f
+        val label = getString(Res.string.progress_decompiling)
+        val decodedIcon = usePatcher(label, 0.25f) {
             prepare(inputStream)
+            appIcon()?.let { file ->
+                runCatching {
+                    FileInputStream(file).use { stream ->
+                        stream.readBytes().decodeBitmap()
+                    }
+                }.getOrNull()
+            }
         }
+        cachedAppIcon = decodedIcon
     }
 
     fun patchedName(): String {
@@ -77,29 +98,30 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
     }
 
     suspend fun process(patches: Map<String, List<String>>) {
-        usePatcher {
-            currentProgress = getString(Res.string.progress_patching)
-            currentProgressFloat = 0.50f
+        val label = getString(Res.string.progress_patching)
+        usePatcher(label, 0.50f) {
             patch(patches)
         }
     }
 
     suspend fun export(outputStream: OutputStream) {
-        usePatcher {
-            currentProgress = getString(Res.string.progress_compiling)
-            currentProgressFloat = 0.75f
+        val label = getString(Res.string.progress_compiling)
+        usePatcher(label, 0.75f) {
             export(outputStream)
         }
     }
 
     suspend fun cancel() {
-        usePatcher {
-            currentProgress = getString(Res.string.progress_cleaning)
-            currentProgressFloat = 1.0f
-            cleanup()
+        val label = getString(Res.string.progress_cleaning)
+        try {
+            usePatcher(label, 1.0f) {
+                cleanup()
+            }
+        } finally {
+            currentProgressFloat = null
+            cachedAppIcon = null
+            patcherState = null
         }
-        currentProgressFloat = null
-        patcherState = null
     }
 
     fun currentAppName(): String? {
@@ -115,15 +137,23 @@ class MainViewModel(val dataDirectory: File, platformIconResizer: IconResizer) :
     }
 
     fun currentAppIcon(): ImageBitmap? {
-        return patcherState?.appIcon()?.let { file ->
-            FileInputStream(file).use { stream ->
-                stream.readBytes().decodeBitmap()
-            }
-        }
+        return cachedAppIcon
     }
 
     fun isApkLoaded(): Boolean {
         return patcherState?.isApkLoaded() ?: false
+    }
+
+    override fun onCleared() {
+        val state = patcherState
+        patcherState = null
+        cachedAppIcon = null
+        if (state != null) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching { state.cleanup() }
+            }
+        }
+        super.onCleared()
     }
 
     fun versionToUpdate(): GithubRelease? {

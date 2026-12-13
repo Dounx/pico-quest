@@ -24,8 +24,13 @@ import overportapp.composeapp.generated.resources.Res
 import overportapp.composeapp.generated.resources.unknown_package
 import java.util.*
 
-val iconCache = mutableMapOf<String, ImageBitmap?>()
-val coverCache = mutableMapOf<String, ImageBitmap?>()
+private data class CachedAppMetadata(
+    val icon: ImageBitmap?,
+    val cover: ImageBitmap?,
+    val label: String?,
+)
+
+private val appMetadataCache = mutableMapOf<String, CachedAppMetadata>()
 
 @Composable
 fun ApplicationInfo(
@@ -36,42 +41,49 @@ fun ApplicationInfo(
     forceLocalInfo: Boolean = false,
     useCover: Boolean = false,
 ) {
-    var iconIsLoading by remember(applicationPackage) { mutableStateOf(true) }
-    var onlineIcon by remember(applicationPackage) { mutableStateOf(iconCache[applicationPackage]) }
-    var onlineCover by remember(applicationPackage) { mutableStateOf(coverCache[applicationPackage]) }
-
-    var onlineLabel by rememberSaveable(applicationPackage) { mutableStateOf<String?>(null) }
+    val cached = remember(applicationPackage) { appMetadataCache[applicationPackage] }
+    var iconIsLoading by remember(applicationPackage) { mutableStateOf(cached == null) }
+    var onlineIcon by remember(applicationPackage) { mutableStateOf(cached?.icon) }
+    var onlineCover by remember(applicationPackage) { mutableStateOf(cached?.cover) }
+    var onlineLabel by rememberSaveable(applicationPackage) { mutableStateOf(cached?.label) }
 
     LaunchedEffect(applicationPackage) {
-        withContext(Dispatchers.IO) {
-            if (iconCache.containsKey(applicationPackage)) {
-                return@withContext
-            }
-
-            val info = getApplicationInfo(applicationPackage)
-            onlineLabel = info?.displayName
-
-            val icon = info?.run {
-                val associated = images.associateBy { it.imageType }
-                associated["APP_IMG_ICON"] ?: associated["APP_IMG_COVER_SQUARE"]
-            }
-
-            val cover = info?.run {
-                val associated = images.associateBy { it.imageType }
-                associated["APP_IMG_COVER_SQUARE"] ?: associated["APP_IMG_ICON"]
-            }
-
-            val iconBitmap = icon?.uri?.let { Base64.getDecoder().decode(it) }?.decodeBitmap()
-            val coverBitmap = cover?.uri?.let { Base64.getDecoder().decode(it) }?.decodeBitmap()
-
-            iconCache[applicationPackage] = iconBitmap
-            coverCache[applicationPackage] = coverBitmap
-
-            onlineIcon = iconBitmap
-            onlineCover = coverBitmap
-
+        val existing = appMetadataCache[applicationPackage]
+        if (existing != null) {
+            onlineIcon = existing.icon
+            onlineCover = existing.cover
+            onlineLabel = existing.label
             iconIsLoading = false
+            return@LaunchedEffect
         }
+
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching {
+                val info = getApplicationInfo(applicationPackage)
+                val associated = info?.images?.associateBy { it.imageType }.orEmpty()
+                val icon = associated["APP_IMG_ICON"] ?: associated["APP_IMG_COVER_SQUARE"]
+                val cover = associated["APP_IMG_COVER_SQUARE"] ?: associated["APP_IMG_ICON"]
+                val iconBitmap = icon?.uri?.let {
+                    runCatching { Base64.getDecoder().decode(it).decodeBitmap() }.getOrNull()
+                }
+                val coverBitmap = cover?.uri?.let {
+                    runCatching { Base64.getDecoder().decode(it).decodeBitmap() }.getOrNull()
+                }
+                CachedAppMetadata(
+                    icon = iconBitmap,
+                    cover = coverBitmap,
+                    label = info?.displayName,
+                )
+            }.getOrNull()
+        }
+
+        if (fetched != null) {
+            appMetadataCache[applicationPackage] = fetched
+            onlineIcon = fetched.icon
+            onlineCover = fetched.cover
+            onlineLabel = fetched.label
+        }
+        iconIsLoading = false
     }
 
     Row(
