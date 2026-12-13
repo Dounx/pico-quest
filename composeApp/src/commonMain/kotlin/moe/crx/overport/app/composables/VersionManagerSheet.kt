@@ -32,7 +32,9 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
 
     DisposableEffect(backRegistry) {
         val handler: () -> Boolean = {
-            currentOnCancel()
+            if (!selectionTriggered) {
+                currentOnCancel()
+            }
             true
         }
         backRegistry.push(handler)
@@ -48,7 +50,11 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
     }
 
     ModalBottomSheet(
-        onDismissRequest = { onCancel() },
+        onDismissRequest = {
+            if (!selectionTriggered) {
+                onCancel()
+            }
+        },
         sheetState = sheetState,
     ) {
         val releasesPair = loadedReleases
@@ -99,8 +105,10 @@ fun VersionManagerSheet(viewModel: MainViewModel, onSelected: (String) -> Unit, 
                         selectionTriggered = true
                         scope.launch {
                             sheetState.hide()
-                        }.invokeOnCompletion {
-                            onSelected(release.version)
+                        }.invokeOnCompletion { cause ->
+                            if (cause == null) {
+                                onSelected(release.version)
+                            }
                         }
                     }
                 }

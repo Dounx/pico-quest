@@ -3,7 +3,9 @@ package moe.crx.overport.app
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
@@ -112,6 +114,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun resolveDisplayName(uri: Uri): String {
+        val queried = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (col >= 0) cursor.getString(col) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+        val raw = queried?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfter(':')?.substringAfterLast('/')
+            ?: "application.apk"
+        return raw.substringAfterLast('/').substringAfterLast('\\').ifBlank { "application.apk" }
+    }
+
     @SuppressLint("Recycle")
     @Composable
     private fun ActivityContent(activity: MainActivity) {
@@ -164,7 +183,7 @@ class MainActivity : ComponentActivity() {
                 return@rememberLauncherForActivityResult
             }
 
-            val fileName = uri.lastPathSegment?.substringAfter(':') ?: "application.apk"
+            val fileName = resolveDisplayName(uri)
 
             scope.launch {
                 openFlow.emit(fileName to stream)

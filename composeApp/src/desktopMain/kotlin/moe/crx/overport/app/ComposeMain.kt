@@ -135,7 +135,7 @@ fun main(args: Array<String>) = application {
                 },
                 saveFile = { name ->
                     val fileDialog = SystemFileChooser().apply {
-                        dialogTitle = stringsFor(languageStore.load()).selectApkToBegin
+                        dialogTitle = stringsFor(languageStore.load()).savePatchedApk
                         if (lastOpenedDirectory.isNotBlank()) {
                             currentDirectory = File(lastOpenedDirectory)
                         }
