@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -668,7 +669,10 @@ class QuestLibraryViewModel(
                     }
                 }
             } catch (error: CancellationException) {
-                if (accountSession === session && appStates[app.appId] is AppInstallState.Working) {
+                if (activeJobs[app.appId] === jobRef &&
+                    accountSession === session &&
+                    appStates[app.appId] is AppInstallState.Working
+                ) {
                     val knownPackage = libraryApps.firstOrNull { it.appId == app.appId }?.packageName?.ifBlank { null }
                         ?: resolvedPackages[app.appId]
                         ?: app.packageName
@@ -680,7 +684,10 @@ class QuestLibraryViewModel(
                 }
                 throw error
             } catch (error: Throwable) {
-                if (accountSession === session) {
+                if (!isActive) {
+                    throw CancellationException("Download cancelled", error)
+                }
+                if (activeJobs[app.appId] === jobRef && accountSession === session) {
                     appStates[app.appId] = AppInstallState.Failed(
                         LibraryErrorMessage(LibraryErrorKind.DOWNLOAD_ADAPT, error.message)
                     )
@@ -712,15 +719,27 @@ class QuestLibraryViewModel(
                     triggerInstall(app.appId, ready.patchedApk, ready.obbFiles, ready.packageName, session)
                 }
             } catch (error: CancellationException) {
-                if (accountSession === session && appStates[app.appId] is AppInstallState.Working) {
+                if (activeJobs[app.appId] === jobRef &&
+                    accountSession === session &&
+                    appStates[app.appId] is AppInstallState.Working
+                ) {
                     appStates[app.appId] = ready
                 }
                 throw error
-            } finally {
-                if (pendingReadyRestore[app.appId] === ready) {
-                    pendingReadyRestore.remove(app.appId)
+            } catch (error: Throwable) {
+                if (!isActive) {
+                    throw CancellationException("Install cancelled", error)
                 }
+                if (activeJobs[app.appId] === jobRef && accountSession === session) {
+                    appStates[app.appId] = AppInstallState.Failed(
+                        LibraryErrorMessage(LibraryErrorKind.DOWNLOAD_ADAPT, error.message)
+                    )
+                }
+            } finally {
                 if (activeJobs[app.appId] === jobRef) {
+                    if (pendingReadyRestore[app.appId] === ready) {
+                        pendingReadyRestore.remove(app.appId)
+                    }
                     activeJobs.remove(app.appId)
                 }
             }
