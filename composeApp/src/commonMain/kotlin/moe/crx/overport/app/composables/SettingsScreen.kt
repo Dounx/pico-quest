@@ -54,6 +54,7 @@ import moe.crx.overport.app.model.AppUpdateViewModel
 import moe.crx.overport.foveation.FoveatedRenderingMode
 import moe.crx.overport.foveation.FoveationLevel
 import moe.crx.overport.foveation.FoveationPreferences
+import moe.crx.overport.update.UpdateChannel
 import moe.crx.overport.versions.VersionManager
 import org.jetbrains.compose.resources.painterResource
 import overportapp.composeapp.generated.resources.Res
@@ -501,13 +502,18 @@ private fun AppUpdateSectionCard(
                 }
 
                 is AppUpdateState.Available -> {
+                    val targetLabel = if (state.update.version.firstOrNull()?.isDigit() == true) {
+                        "v${state.update.version}"
+                    } else {
+                        state.update.version
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "${strings.updateAvailableVersion}: v${state.update.version}",
+                            text = "${strings.updateAvailableVersion}: $targetLabel",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -573,18 +579,99 @@ private fun AppUpdateSectionCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
+            Text(
+                text = strings.updateChannelLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val channels = listOf(
+                    Triple(
+                        UpdateChannel.STABLE,
+                        strings.updateChannelStable,
+                        strings.updateChannelStableDesc,
+                    ),
+                    Triple(
+                        UpdateChannel.LATEST,
+                        strings.updateChannelLatest,
+                        strings.updateChannelLatestDesc,
+                    ),
+                )
+                channels.forEach { (channel, title, desc) ->
+                    val selected = prefs.channel == channel
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            }
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .picoSpatialInteractive(
+                                shape = RoundedCornerShape(16.dp),
+                                onClick = { updateViewModel.setUpdateChannel(channel) },
+                            ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = strings.settingsLanguageActive,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
             UpdateToggleRow(
                 title = strings.updateAutoCheckLabel,
                 subtitle = strings.updateAutoCheckDesc,
                 checked = prefs.autoCheckOnStartup,
                 onCheckedChange = { updateViewModel.setAutoCheckOnStartup(it) },
-            )
-
-            UpdateToggleRow(
-                title = strings.updatePrereleaseLabel,
-                subtitle = strings.updatePrereleaseDesc,
-                checked = prefs.includePrereleases,
-                onCheckedChange = { updateViewModel.setIncludePrereleases(it) },
             )
         }
     }

@@ -12,8 +12,8 @@ import moe.crx.overport.app.ApkInstallResult
 import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.update.AppUpdateClient
 import moe.crx.overport.update.AppUpdateInfo
+import moe.crx.overport.update.UpdateChannel
 import moe.crx.overport.update.UpdateCheckResult
-import moe.crx.overport.update.UpdatePreferences
 import moe.crx.overport.update.UpdatePreferencesStore
 import moe.crx.overport.versions.VersionManager
 import java.io.File
@@ -94,14 +94,25 @@ class AppUpdateViewModel(
         preferencesStore.save(preferences)
     }
 
-    fun setIncludePrereleases(enabled: Boolean) {
-        preferences = preferences.copy(includePrereleases = enabled)
+    fun setUpdateChannel(channel: UpdateChannel) {
+        if (preferences.channel == channel) {
+            return
+        }
+        preferences = preferences.copy(
+            channel = channel,
+            skippedVersion = "",
+        )
         preferencesStore.save(preferences)
+        if (updateState !is AppUpdateState.Downloading) {
+            updateState = AppUpdateState.Idle
+            checkForUpdates(userInitiated = false)
+        }
     }
 
     fun skipCurrentUpdate() {
         val update = availableUpdate() ?: return
-        preferences = preferences.copy(skippedVersion = update.version)
+        val skipKey = update.releaseId.ifBlank { update.version }
+        preferences = preferences.copy(skippedVersion = skipKey)
         preferencesStore.save(preferences)
         showUpdateDialog = false
     }
@@ -110,13 +121,16 @@ class AppUpdateViewModel(
         if (updateState is AppUpdateState.Checking || updateState is AppUpdateState.Downloading) {
             return
         }
+        val activeChannel = preferences.channel
+        val installedLatestId = preferences.installedLatestReleaseId
         viewModelScope.launch {
             updateState = AppUpdateState.Checking
             runCatching {
                 withContext(Dispatchers.IO) {
                     updateClient.checkForUpdate(
                         currentVersion = currentVersion,
-                        includePrereleases = preferences.includePrereleases,
+                        channel = activeChannel,
+                        installedLatestReleaseId = installedLatestId,
                     )
                 }
             }.onSuccess { result ->
@@ -126,7 +140,8 @@ class AppUpdateViewModel(
                     }
                     is UpdateCheckResult.UpdateAvailable -> {
                         updateState = AppUpdateState.Available(result.update)
-                        val isSkipped = !userInitiated && preferences.skippedVersion == result.update.version
+                        val skipKey = result.update.releaseId.ifBlank { result.update.version }
+                        val isSkipped = !userInitiated && preferences.skippedVersion == skipKey
                         if (userInitiated || !isSkipped) {
                             showUpdateDialog = true
                         }
@@ -203,6 +218,10 @@ class AppUpdateViewModel(
     private fun triggerInstall(update: AppUpdateInfo, apkFile: File) {
         when (val result = platformBridge.installPatchedApk(apkFile, emptyList(), SELF_PACKAGE_NAME)) {
             ApkInstallResult.LaunchedInstaller -> {
+                if (update.channel == UpdateChannel.LATEST && update.releaseId.isNotBlank()) {
+                    preferences = preferences.copy(installedLatestReleaseId = update.releaseId)
+                    preferencesStore.save(preferences)
+                }
                 updateState = AppUpdateState.ReadyToInstall(
                     update = update,
                     apkFile = apkFile,
@@ -217,6 +236,10 @@ class AppUpdateViewModel(
                 )
             }
             is ApkInstallResult.ExportedLocally -> {
+                if (update.channel == UpdateChannel.LATEST && update.releaseId.isNotBlank()) {
+                    preferences = preferences.copy(installedLatestReleaseId = update.releaseId)
+                    preferencesStore.save(preferences)
+                }
                 updateState = AppUpdateState.Exported(update, result.apkFile)
             }
             is ApkInstallResult.Failed -> {

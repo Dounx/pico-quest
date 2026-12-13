@@ -21,38 +21,54 @@ class AppUpdateClientTest {
     }
 
     @Test
-    fun filtersDraftsAndPrereleasesAndSelectsBestApkAsset() {
+    fun stableChannelSelectsNewestStableAndIgnoresRollingAndPrereleases() {
         val releasesJson = """
             [
               {
-                "tag_name": "v2.0.0",
-                "name": "Draft Release",
-                "draft": true,
-                "prerelease": false,
-                "html_url": "https://github.com/Dounx/pico-quest/releases/tag/v2.0.0",
-                "assets": []
-              },
-              {
-                "tag_name": "v1.4.0-beta.1",
-                "name": "PicoQuest 1.4.0 Beta",
-                "draft": false,
+                "tag_name": "latest",
+                "name": "PicoQuest Latest (1.2.4-main.50)",
+                "body": "CI main build",
+                "html_url": "https://github.com/Dounx/pico-quest/releases/tag/latest",
+                "published_at": "2026-12-13T12:00:00Z",
                 "prerelease": true,
-                "body": "Beta changes",
-                "html_url": "https://github.com/Dounx/pico-quest/releases/tag/v1.4.0-beta.1",
+                "draft": false,
                 "assets": [
-                  {"name": "PicoQuest-1.4.0-beta.1-release.apk", "browser_download_url": "https://cdn.example/beta.apk", "size": 5000}
+                  {
+                    "name": "PicoQuest-latest-pico-space-pro.apk",
+                    "browser_download_url": "https://example.com/PicoQuest-latest-pico-space-pro.apk",
+                    "size": 11000000
+                  }
                 ]
               },
               {
-                "tag_name": "v1.3.0",
-                "name": "PicoQuest 1.3.0",
+                "tag_name": "v1.3.0-beta.1",
+                "name": "PicoQuest 1.3.0 Beta 1",
+                "body": "Beta notes",
+                "html_url": "https://github.com/Dounx/pico-quest/releases/tag/v1.3.0-beta.1",
+                "published_at": "2026-12-12T10:00:00Z",
+                "prerelease": true,
                 "draft": false,
+                "assets": []
+              },
+              {
+                "tag_name": "v1.2.4",
+                "name": "PicoQuest 1.2.4",
+                "body": "Stable fixes",
+                "html_url": "https://github.com/Dounx/pico-quest/releases/tag/v1.2.4",
+                "published_at": "2026-12-11T10:00:00Z",
                 "prerelease": false,
-                "body": "Stable update notes",
-                "html_url": "https://github.com/Dounx/pico-quest/releases/tag/v1.3.0",
+                "draft": false,
                 "assets": [
-                  {"name": "PicoQuest-debug.apk", "browser_download_url": "https://cdn.example/debug.apk", "size": 4000},
-                  {"name": "PicoQuest-1.3.0-release.apk", "browser_download_url": "https://cdn.example/release.apk", "size": 6000}
+                  {
+                    "name": "composeApp-release-unsigned.apk",
+                    "browser_download_url": "https://example.com/composeApp-release-unsigned.apk",
+                    "size": 10000000
+                  },
+                  {
+                    "name": "PicoQuest-v1.2.4-pico-space-pro.apk",
+                    "browser_download_url": "https://example.com/PicoQuest-v1.2.4-pico-space-pro.apk",
+                    "size": 10485760
+                  }
                 ]
               }
             ]
@@ -62,65 +78,101 @@ class AppUpdateClientTest {
             override fun get(url: String): String = releasesJson
         })
 
-        val stableResult = client.checkForUpdate(currentVersion = "1.2.3", includePrereleases = false)
+        val stableResult = client.checkForUpdate(currentVersion = "1.2.3", channel = UpdateChannel.STABLE)
         assertTrue(stableResult is UpdateCheckResult.UpdateAvailable)
-        val stable = (stableResult as UpdateCheckResult.UpdateAvailable).update
-        assertEquals("1.3.0", stable.version)
-        assertEquals("https://cdn.example/release.apk", stable.apkDownloadUrl)
-        assertEquals(6000L, stable.apkSizeBytes)
+        val stableUpdate = (stableResult as UpdateCheckResult.UpdateAvailable).update
+        assertEquals("1.2.4", stableUpdate.version)
+        assertEquals(UpdateChannel.STABLE, stableUpdate.channel)
+        assertEquals("PicoQuest-v1.2.4-pico-space-pro.apk", stableUpdate.apkAssetName)
+        assertFalse(stableUpdate.isPrerelease)
 
-        val betaResult = client.checkForUpdate(currentVersion = "1.2.3", includePrereleases = true)
-        assertTrue(betaResult is UpdateCheckResult.UpdateAvailable)
-        assertEquals("1.4.0-beta.1", (betaResult as UpdateCheckResult.UpdateAvailable).update.version)
+        val latestResult = client.checkForUpdate(currentVersion = "1.2.3", channel = UpdateChannel.LATEST)
+        assertTrue(latestResult is UpdateCheckResult.UpdateAvailable)
+        val latestUpdate = (latestResult as UpdateCheckResult.UpdateAvailable).update
+        assertEquals("1.2.4-main.50", latestUpdate.version)
+        assertEquals("latest", latestUpdate.tagName)
+        assertEquals(UpdateChannel.LATEST, latestUpdate.channel)
+        assertEquals("PicoQuest-latest-pico-space-pro.apk", latestUpdate.apkAssetName)
+        assertTrue(latestUpdate.isPrerelease)
 
-        val upToDate = client.checkForUpdate(currentVersion = "1.3.0", includePrereleases = false)
-        assertTrue(upToDate is UpdateCheckResult.UpToDate)
+        val alreadyInstalledLatest = client.checkForUpdate(
+            currentVersion = "1.2.3",
+            channel = UpdateChannel.LATEST,
+            installedLatestReleaseId = latestUpdate.releaseId,
+        )
+        assertTrue(alreadyInstalledLatest is UpdateCheckResult.UpToDate)
     }
 
     @Test
-    fun downloadsApkAndPersistsPreferences(@TempDir tempDir: File) {
+    fun reportsUpToDateWhenNoNewerStableReleaseExists() {
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.2.3",
+                "name": "PicoQuest 1.2.3",
+                "body": "Current release",
+                "html_url": "https://github.com/Dounx/pico-quest/releases/tag/v1.2.3",
+                "published_at": "2026-12-10T10:00:00Z",
+                "prerelease": false,
+                "draft": false,
+                "assets": []
+              }
+            ]
+        """.trimIndent()
+
+        val client = AppUpdateClient(fetcher = object : UpdateHttpFetcher {
+            override fun get(url: String): String = releasesJson
+        })
+
+        val result = client.checkForUpdate(currentVersion = "1.2.3", channel = UpdateChannel.STABLE)
+        assertTrue(result is UpdateCheckResult.UpToDate)
+        assertEquals("1.2.3", (result as UpdateCheckResult.UpToDate).currentVersion)
+    }
+
+    @Test
+    fun downloadsUpdateApkAndPersistsChannelPreferences(@TempDir tempDir: File) {
         val fakeDownloader = object : MetaBinaryDownloader {
             override fun downloadFile(
                 url: String,
                 destination: File,
                 onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
             ) {
-                destination.parentFile?.mkdirs()
-                destination.writeBytes(byteArrayOf(5, 6, 7, 8))
+                destination.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
                 onBytesRead(4L, 4L)
             }
         }
-
-        val client = AppUpdateClient(
-            fetcher = object : UpdateHttpFetcher {
-                override fun get(url: String): String = "[]"
-            },
-            downloader = fakeDownloader,
-        )
-
-        val info = AppUpdateInfo(
-            version = "1.3.0",
-            releaseName = "PicoQuest 1.3.0",
-            changelog = "Notes",
-            releaseUrl = "https://github.com/Dounx/pico-quest/releases/tag/v1.3.0",
-            apkAssetName = "PicoQuest-1.3.0-release.apk",
-            apkDownloadUrl = "https://cdn.example/release.apk",
+        val client = AppUpdateClient(downloader = fakeDownloader)
+        val update = AppUpdateInfo(
+            version = "1.2.4-main.50",
+            tagName = "latest",
+            releaseId = "latest@2026-12-13T12:00:00Z",
+            channel = UpdateChannel.LATEST,
+            releaseName = "PicoQuest Latest (1.2.4-main.50)",
+            changelog = "Main CI build",
+            releaseUrl = "https://github.com/Dounx/pico-quest/releases/tag/latest",
+            apkAssetName = "PicoQuest-latest-pico-space-pro.apk",
+            apkDownloadUrl = "https://example.com/PicoQuest-latest-pico-space-pro.apk",
             apkSizeBytes = 4L,
-            publishedAt = "2026-12-13T00:00:00Z",
-            isPrerelease = false,
+            publishedAt = "2026-12-13T12:00:00Z",
+            isPrerelease = true,
         )
 
         var lastDownloaded = 0L
-        val downloaded = client.downloadUpdateApk(info, tempDir) { bytes, _ ->
-            lastDownloaded = bytes
+        val downloaded = client.downloadUpdateApk(update, tempDir.resolve("updates")) { dl, _ ->
+            lastDownloaded = dl
         }
         assertTrue(downloaded.isFile)
-        assertEquals("PicoQuest-1.3.0-release.apk", downloaded.name)
+        assertEquals("PicoQuest-latest-pico-space-pro.apk", downloaded.name)
         assertEquals(4L, lastDownloaded)
 
         val store = UpdatePreferencesStore(tempDir)
-        val saved = UpdatePreferences(autoCheckOnStartup = false, includePrereleases = true, skippedVersion = "1.3.0")
-        store.save(saved)
-        assertEquals(saved, store.load())
+        val expected = UpdatePreferences(
+            autoCheckOnStartup = false,
+            channel = UpdateChannel.LATEST,
+            skippedVersion = "latest@2026-12-13T12:00:00Z",
+            installedLatestReleaseId = "latest@2026-12-13T11:00:00Z",
+        )
+        store.save(expected)
+        assertEquals(expected, store.load())
     }
 }

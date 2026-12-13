@@ -4,6 +4,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class UpdateChannel(val id: String) {
+    STABLE("stable"),
+    LATEST("latest"),
+}
+
+@Serializable
 data class GithubReleaseAsset(
     @SerialName("name")
     val name: String = "",
@@ -38,6 +44,9 @@ data class GithubReleaseInfo(
 @Serializable
 data class AppUpdateInfo(
     val version: String,
+    val tagName: String = "",
+    val releaseId: String = "",
+    val channel: UpdateChannel = UpdateChannel.STABLE,
     val releaseName: String,
     val changelog: String,
     val releaseUrl: String,
@@ -49,13 +58,18 @@ data class AppUpdateInfo(
 )
 
 sealed class UpdateCheckResult {
-    data class UpToDate(val currentVersion: String) : UpdateCheckResult()
+    data class UpToDate(
+        val currentVersion: String,
+        val channel: UpdateChannel = UpdateChannel.STABLE,
+    ) : UpdateCheckResult()
+
     data class UpdateAvailable(val update: AppUpdateInfo) : UpdateCheckResult()
 }
 
 @Serializable
 data class UpdatePreferences(
     val autoCheckOnStartup: Boolean = true,
-    val includePrereleases: Boolean = false,
+    val channel: UpdateChannel = UpdateChannel.STABLE,
     val skippedVersion: String = "",
+    val installedLatestReleaseId: String = "",
 )

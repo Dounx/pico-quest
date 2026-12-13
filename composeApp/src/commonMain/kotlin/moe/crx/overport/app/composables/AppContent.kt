@@ -310,7 +310,10 @@ fun AppContent(
                                         contentDescription = null,
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text("${strings.updateAvailable} v${availableUpdate?.version ?: ""}")
+                                    val badgeVersion = availableUpdate?.version?.let { ver ->
+                                        if (ver.firstOrNull()?.isDigit() == true) "v$ver" else ver
+                                    } ?: ""
+                                    Text("${strings.updateAvailable} $badgeVersion".trim())
                                 }
                             }
                         },

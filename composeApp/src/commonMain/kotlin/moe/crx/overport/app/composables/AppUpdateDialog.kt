@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import moe.crx.overport.app.i18n.LocalAppStrings
 import moe.crx.overport.app.model.AppUpdateState
 import moe.crx.overport.app.model.AppUpdateViewModel
+import moe.crx.overport.update.UpdateChannel
 
 @Composable
 fun AppUpdateDialog(
@@ -55,10 +56,20 @@ fun AppUpdateDialog(
             )
         },
         title = {
+            val channelLabel = if (update.channel == UpdateChannel.LATEST) {
+                strings.updateChannelLatest
+            } else {
+                strings.updateChannelStable
+            }
+            val targetLabel = if (update.version.firstOrNull()?.isDigit() == true) {
+                "v${update.version}"
+            } else {
+                update.version
+            }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(strings.updateAvailableVersion)
+                Text("${strings.updateAvailableVersion} ($channelLabel)")
                 Text(
-                    text = "v${updateViewModel.currentVersion} -> v${update.version}",
+                    text = "v${updateViewModel.currentVersion} -> $targetLabel",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
