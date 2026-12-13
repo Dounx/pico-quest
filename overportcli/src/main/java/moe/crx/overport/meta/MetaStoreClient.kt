@@ -1,0 +1,353 @@
+package moe.crx.overport.meta
+
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+class MetaStoreException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+interface MetaBinaryDownloader {
+    fun downloadFile(
+        url: String,
+        destination: File,
+        onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    )
+}
+
+class DefaultMetaBinaryDownloader(
+    private val connectTimeoutMs: Int = 20000,
+    private val readTimeoutMs: Int = 60000,
+) : MetaBinaryDownloader {
+    override fun downloadFile(
+        url: String,
+        destination: File,
+        onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ) {
+        destination.parentFile?.mkdirs()
+        var currentUrl = url
+        var redirects = 0
+        var connection: HttpURLConnection
+
+        while (true) {
+            connection = URI(currentUrl).toURL().openConnection() as HttpURLConnection
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = connectTimeoutMs
+            connection.readTimeout = readTimeoutMs
+            connection.setRequestProperty("User-Agent", "OculusGraphQLApiLib/1.0")
+            val code = connection.responseCode
+            if (code in 300..399) {
+                val nextLocation = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (nextLocation.isNullOrBlank() || redirects >= 5) {
+                    throw MetaStoreException("Too many redirects while downloading binary.")
+                }
+                currentUrl = URI(currentUrl).resolve(nextLocation).toString()
+                redirects++
+            } else {
+                break
+            }
+        }
+
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw MetaStoreException("Binary download failed with HTTP $status.")
+            }
+            val totalBytes = connection.contentLengthLong.coerceAtLeast(0L)
+            val tempFile = File(destination.parentFile, "${destination.name}.part")
+            var downloaded = 0L
+            connection.inputStream.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) {
+                            break
+                        }
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        onBytesRead(downloaded, totalBytes)
+                    }
+                }
+            }
+            if (destination.exists()) {
+                destination.delete()
+            }
+            if (!tempFile.renameTo(destination)) {
+                tempFile.copyTo(destination, overwrite = true)
+                tempFile.delete()
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+class MetaStoreClient(
+    private val transport: MetaHttpTransport = DefaultMetaHttpTransport(),
+    private val downloader: MetaBinaryDownloader = DefaultMetaBinaryDownloader(),
+) {
+    companion object {
+        const val OCULUS_GRAPHQL_URL = "https://graph.oculus.com/graphql"
+        const val BINARY_DOWNLOAD_BASE_URL = "https://securecdn.oculus.com/binaries/download/"
+        const val DOC_ID_ACTIVE_ENTITLEMENTS = "4850747515044496"
+        const val DOC_ID_RELEASE_CHANNELS = "3828663700542720"
+        const val DOC_ID_BINARY_DETAILS = "4734929166632773"
+
+        private const val ASSET_FILES_QUERY =
+            "query (\$params: AppBinaryInfoArgs!) { app_binary_info(args: \$params) { info { binary { ... on OculusBinary { id package_name version_code asset_files { edges { node { ... on AssetFile { id file_name uri size is_required } } } } } } } } }"
+
+        private val QUEST_HMD_PLATFORMS = setOf(
+            "MONTEREY",
+            "HOLLYWOOD",
+            "SEACLIFF",
+            "EUREKA",
+            "PANTHER",
+            "ANDROID_6DOF",
+        )
+
+        private val json = Json { ignoreUnknownKeys = true }
+    }
+
+    fun fetchOwnedQuestApps(accessToken: String): List<QuestLibraryApp> {
+        val response = postGraphQl(accessToken, DOC_ID_ACTIVE_ENTITLEMENTS, "{}")
+        val envelope = runCatching {
+            json.decodeFromString<EntitlementsEnvelope>(response)
+        }.getOrElse {
+            throw MetaStoreException("Failed to parse Meta owned applications response.", it)
+        }
+
+        val entries = envelope.data?.viewer?.user?.activeEntitlements?.nodes ?: emptyList()
+        return entries
+            .mapNotNull { entry -> mapEntitlementToApp(entry) }
+            .distinctBy { it.appId }
+            .sortedBy { it.displayName.lowercase() }
+    }
+
+    fun resolveAppBinary(accessToken: String, app: QuestLibraryApp): QuestLibraryApp {
+        var resolved = app
+        if (resolved.latestBinaryId.isBlank()) {
+            val channelResponse = postGraphQl(
+                accessToken,
+                DOC_ID_RELEASE_CHANNELS,
+                """{"applicationID":"${resolved.appId}"}"""
+            )
+            val channelApp = runCatching {
+                json.decodeFromString<NodeEnvelope<EntitlementApplication>>(channelResponse).data?.node
+            }.getOrNull()
+            val selectedBinary = selectBestBinary(channelApp)
+            if (selectedBinary != null) {
+                resolved = mergeBinaryInfo(resolved, selectedBinary)
+            }
+        }
+
+        if (resolved.latestBinaryId.isNotBlank()) {
+            val detailResponse = postGraphQl(
+                accessToken,
+                DOC_ID_BINARY_DETAILS,
+                """{"binaryID":"${resolved.latestBinaryId}"}"""
+            )
+            val detailBinary = runCatching {
+                json.decodeFromString<NodeEnvelope<GraphQlBinary>>(detailResponse).data?.node
+            }.getOrNull()
+            if (detailBinary != null) {
+                resolved = mergeBinaryInfo(resolved, detailBinary)
+            }
+        }
+
+        if (resolved.versionCode > 0L) {
+            val assets = runCatching {
+                fetchAssetFiles(accessToken, resolved.appId, resolved.versionCode)
+            }.getOrDefault(emptyList())
+            if (assets.isNotEmpty()) {
+                val mergedAssets = (resolved.assetFiles + assets).distinctBy { it.fileName.ifBlank { it.id } }
+                resolved = resolved.copy(assetFiles = mergedAssets)
+            }
+        }
+
+        return resolved
+    }
+
+    fun fetchAssetFiles(accessToken: String, appId: String, versionCode: Long): List<QuestAssetFile> {
+        val variables = """{"params":{"app_params":[{"app_id":"$appId","version_code":"$versionCode"}]}}"""
+        val encodedToken = URLEncoder.encode(accessToken, StandardCharsets.UTF_8.name())
+        val encodedVars = URLEncoder.encode(variables, StandardCharsets.UTF_8.name())
+        val encodedDoc = URLEncoder.encode(ASSET_FILES_QUERY, StandardCharsets.UTF_8.name())
+        val formBody = "access_token=$encodedToken&variables=$encodedVars&doc=$encodedDoc"
+        val response = transport.postForm(OCULUS_GRAPHQL_URL, formBody)
+        if (response.statusCode !in 200..299) {
+            return emptyList()
+        }
+        val envelope = runCatching {
+            json.decodeFromString<AppBinaryInfoEnvelope>(response.body)
+        }.getOrNull() ?: return emptyList()
+
+        val binary = envelope.data?.appBinaryInfo?.info?.firstOrNull()?.binary ?: return emptyList()
+        return extractAssetFiles(binary)
+    }
+
+    fun buildBinaryDownloadUrl(binaryId: String, accessToken: String): String {
+        val encodedId = URLEncoder.encode(binaryId, StandardCharsets.UTF_8.name())
+        val encodedToken = URLEncoder.encode(accessToken, StandardCharsets.UTF_8.name())
+        return "$BINARY_DOWNLOAD_BASE_URL?id=$encodedId&access_token=$encodedToken"
+    }
+
+    fun downloadQuestPackage(
+        accessToken: String,
+        app: QuestLibraryApp,
+        targetDirectory: File,
+        onProgress: (DownloadProgress) -> Unit = {},
+    ): DownloadedQuestPackage {
+        val resolved = resolveAppBinary(accessToken, app)
+        if (resolved.latestBinaryId.isBlank()) {
+            throw MetaStoreException("No downloadable Android binary found for ${resolved.displayName}.")
+        }
+
+        targetDirectory.mkdirs()
+        val packageSlug = resolved.packageName.ifBlank { "quest_${resolved.appId}" }
+        val apkName = "${packageSlug}-${resolved.versionCode.coerceAtLeast(1L)}.apk"
+        val apkFile = File(targetDirectory, apkName)
+
+        val apkUrl = buildBinaryDownloadUrl(resolved.latestBinaryId, accessToken)
+        downloader.downloadFile(apkUrl, apkFile) { downloaded, total ->
+            val effectiveTotal = if (total > 0L) total else resolved.binarySizeBytes
+            onProgress(DownloadProgress(downloaded, effectiveTotal, apkName))
+        }
+
+        val obbDirectory = File(targetDirectory, "obb/$packageSlug")
+        var downloadedObb: File? = null
+        val obbId = resolved.obbBinaryId
+        if (!obbId.isNullOrBlank()) {
+            val obbName = resolved.obbFileName?.takeIf { it.isNotBlank() }
+                ?: "main.${resolved.versionCode.coerceAtLeast(1L)}.$packageSlug.obb"
+            val obbTarget = File(obbDirectory, obbName)
+            val obbUrl = buildBinaryDownloadUrl(obbId, accessToken)
+            downloader.downloadFile(obbUrl, obbTarget) { downloaded, total ->
+                val effectiveTotal = if (total > 0L) total else resolved.obbSizeBytes
+                onProgress(DownloadProgress(downloaded, effectiveTotal, obbName))
+            }
+            downloadedObb = obbTarget
+        }
+
+        val downloadedAssets = mutableListOf<File>()
+        resolved.assetFiles.filter { it.isRequired && (it.uri.isNotBlank() || it.id.isNotBlank()) }.forEach { asset ->
+            val fileName = asset.fileName.ifBlank { "${asset.id}.asset" }
+            val assetTarget = File(obbDirectory, fileName)
+            val assetUrl = asset.uri.ifBlank { buildBinaryDownloadUrl(asset.id, accessToken) }
+            downloader.downloadFile(assetUrl, assetTarget) { downloaded, total ->
+                val effectiveTotal = if (total > 0L) total else asset.sizeBytes
+                onProgress(DownloadProgress(downloaded, effectiveTotal, fileName))
+            }
+            downloadedAssets.add(assetTarget)
+        }
+
+        return DownloadedQuestPackage(
+            apkFile = apkFile,
+            obbFile = downloadedObb,
+            assetFiles = downloadedAssets,
+            packageName = packageSlug,
+            versionCode = resolved.versionCode,
+        )
+    }
+
+    private fun postGraphQl(accessToken: String, docId: String, variables: String): String {
+        val encodedToken = URLEncoder.encode(accessToken, StandardCharsets.UTF_8.name())
+        val encodedVars = URLEncoder.encode(variables, StandardCharsets.UTF_8.name())
+        val formBody = "access_token=$encodedToken&variables=$encodedVars&doc_id=$docId"
+        val response = transport.postForm(OCULUS_GRAPHQL_URL, formBody)
+        if (response.statusCode !in 200..299) {
+            throw MetaStoreException("Meta GraphQL request failed (HTTP ${response.statusCode}).")
+        }
+        return response.body
+    }
+
+    private fun mapEntitlementToApp(entry: EntitlementEntry): QuestLibraryApp? {
+        val item = entry.item ?: return null
+        if (item.id.isBlank()) {
+            return null
+        }
+        val binary = selectBestBinary(item)
+        if (!isQuestAndroidApplication(item, binary)) {
+            return null
+        }
+
+        val title = item.displayName.ifBlank { item.appName }.ifBlank { item.id }
+        val baseApp = QuestLibraryApp(
+            appId = item.id,
+            displayName = title,
+            platform = item.platform.ifBlank { binary?.platform ?: "ANDROID_6DOF" },
+            coverSquareUrl = item.coverSquareImage?.uri ?: "",
+            coverLandscapeUrl = item.coverLandscapeImage?.uri ?: "",
+        )
+        return if (binary != null) mergeBinaryInfo(baseApp, binary) else baseApp
+    }
+
+    private fun isQuestAndroidApplication(item: EntitlementApplication, binary: GraphQlBinary?): Boolean {
+        val platformUpper = item.platform.uppercase()
+        if (platformUpper.contains("ANDROID")) {
+            return true
+        }
+        if (binary?.typeName?.equals("AndroidBinary", ignoreCase = true) == true) {
+            return true
+        }
+        if (binary?.platform?.uppercase()?.contains("ANDROID") == true) {
+            return true
+        }
+        if (item.supportedHmdPlatforms.any { it.uppercase() in QUEST_HMD_PLATFORMS }) {
+            return true
+        }
+        return false
+    }
+
+    private fun selectBestBinary(item: EntitlementApplication?): GraphQlBinary? {
+        if (item == null) {
+            return null
+        }
+        val direct = item.latestSupportedBinary
+        if (direct != null && direct.id.isNotBlank()) {
+            return direct
+        }
+        val channels = item.releaseChannels?.nodes ?: emptyList()
+        val liveChannel = channels.firstOrNull { it.channelName.equals("LIVE", ignoreCase = true) }
+        return liveChannel?.latestSupportedBinary?.takeIf { it.id.isNotBlank() }
+            ?: channels.firstOrNull { it.latestSupportedBinary?.id?.isNotBlank() == true }?.latestSupportedBinary
+    }
+
+    private fun mergeBinaryInfo(app: QuestLibraryApp, binary: GraphQlBinary): QuestLibraryApp {
+        val obb = binary.obbBinary
+        val assets = extractAssetFiles(binary)
+        return app.copy(
+            packageName = binary.packageName.ifBlank { app.packageName },
+            latestBinaryId = binary.id.ifBlank { app.latestBinaryId },
+            versionName = binary.version.ifBlank { app.versionName },
+            versionCode = binary.effectiveVersionCode().takeIf { it > 0L } ?: app.versionCode,
+            binarySizeBytes = binary.effectiveSizeBytes().takeIf { it > 0L } ?: app.binarySizeBytes,
+            obbBinaryId = obb?.id?.takeIf { it.isNotBlank() } ?: app.obbBinaryId,
+            obbFileName = obb?.fileName?.takeIf { it.isNotBlank() } ?: app.obbFileName,
+            obbSizeBytes = obb?.size?.toLongOrNull() ?: app.obbSizeBytes,
+            assetFiles = if (assets.isNotEmpty()) assets else app.assetFiles,
+        )
+    }
+
+    private fun extractAssetFiles(binary: GraphQlBinary): List<QuestAssetFile> {
+        val container = binary.assetFiles ?: return emptyList()
+        val raw = container.nodes + container.edges.mapNotNull { it.node }
+        return raw.mapNotNull { file ->
+            if (file.fileName.isBlank() && file.id.isBlank()) {
+                null
+            } else {
+                QuestAssetFile(
+                    id = file.id,
+                    fileName = file.fileName,
+                    uri = file.uri,
+                    sizeBytes = file.size.toLongOrNull() ?: 0L,
+                    isRequired = file.isRequired,
+                )
+            }
+        }
+    }
+}

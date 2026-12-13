@@ -1,0 +1,216 @@
+package moe.crx.overport.meta
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+
+class MetaStoreClientTest {
+    @Test
+    fun filtersOwnedQuestAndroidAppsAndExcludesPcOnlyApps() {
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(
+                    200,
+                    """
+                    {
+                      "data": {
+                        "viewer": {
+                          "user": {
+                            "active_entitlements": {
+                              "nodes": [
+                                {
+                                  "id": "ent1",
+                                  "active_state": "ACTIVE",
+                                  "item": {
+                                    "id": "2448060205267927",
+                                    "display_name": "Beat Saber",
+                                    "platform": "ANDROID_6DOF",
+                                    "cover_square_image": {"uri": "https://cdn.example/bs.png"},
+                                    "latest_supported_binary": {
+                                      "__typename": "AndroidBinary",
+                                      "id": "bin_bs_1",
+                                      "version": "1.37.0",
+                                      "version_code": 1037,
+                                      "package_name": "com.beatgames.beatsaber",
+                                      "size": "120000000"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "ent2",
+                                  "active_state": "ACTIVE",
+                                  "item": {
+                                    "id": "999999",
+                                    "display_name": "Rift Only App",
+                                    "platform": "PC"
+                                  }
+                                },
+                                {
+                                  "id": "ent3",
+                                  "active_state": "ACTIVE",
+                                  "item": {
+                                    "id": "111222",
+                                    "display_name": "Superhot VR",
+                                    "supported_hmd_platforms": ["HOLLYWOOD", "EUREKA"],
+                                    "release_channels": {
+                                      "nodes": [
+                                        {
+                                          "id": "ch1",
+                                          "channel_name": "LIVE",
+                                          "latest_supported_binary": {
+                                            "id": "bin_sh_1",
+                                            "version": "2.0.1",
+                                            "versionCode": 201,
+                                            "package_name": "com.SUPERHOT.SUPERHOTVR"
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val client = MetaStoreClient(transport)
+        val apps = client.fetchOwnedQuestApps("FRLUserToken123")
+        assertEquals(2, apps.size)
+        assertEquals("Beat Saber", apps[0].displayName)
+        assertEquals("com.beatgames.beatsaber", apps[0].packageName)
+        assertEquals("bin_bs_1", apps[0].latestBinaryId)
+        assertEquals(1037L, apps[0].versionCode)
+        assertEquals("Superhot VR", apps[1].displayName)
+        assertEquals("bin_sh_1", apps[1].latestBinaryId)
+    }
+
+    @Test
+    fun resolvesBinaryDetailsAndDownloadsApkObbAndRequiredAssets(@TempDir tempDir: File) {
+        val downloadedUrls = mutableListOf<String>()
+
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return when {
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_BINARY_DETAILS}") -> MetaHttpResponse(
+                        200,
+                        """
+                        {
+                          "data": {
+                            "node": {
+                              "id": "bin_bs_1",
+                              "version": "1.37.0",
+                              "version_code": 1037,
+                              "package_name": "com.beatgames.beatsaber",
+                              "size": "1024",
+                              "obb_binary": {
+                                "id": "obb_bs_1",
+                                "file_name": "main.1037.com.beatgames.beatsaber.obb",
+                                "size": "2048"
+                              }
+                            }
+                          }
+                        }
+                        """.trimIndent()
+                    )
+                    formBody.contains("app_binary_info") -> MetaHttpResponse(
+                        200,
+                        """
+                        {
+                          "data": {
+                            "app_binary_info": {
+                              "info": [
+                                {
+                                  "binary": {
+                                    "id": "bin_bs_1",
+                                    "asset_files": {
+                                      "edges": [
+                                        {
+                                          "node": {
+                                            "id": "asset_1",
+                                            "file_name": "pack1.dat",
+                                            "uri": "https://cdn.example/pack1.dat",
+                                            "size": "512",
+                                            "is_required": true
+                                          }
+                                        },
+                                        {
+                                          "node": {
+                                            "id": "asset_optional",
+                                            "file_name": "optional.dat",
+                                            "uri": "https://cdn.example/optional.dat",
+                                            "size": "512",
+                                            "is_required": false
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                        """.trimIndent()
+                    )
+                    else -> MetaHttpResponse(200, "{}")
+                }
+            }
+        }
+
+        val fakeDownloader = object : MetaBinaryDownloader {
+            override fun downloadFile(
+                url: String,
+                destination: File,
+                onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+            ) {
+                downloadedUrls.add(url)
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(byteArrayOf(1, 2, 3, 4))
+                onBytesRead(4L, 4L)
+            }
+        }
+
+        val client = MetaStoreClient(transport, fakeDownloader)
+        val app = QuestLibraryApp(
+            appId = "2448060205267927",
+            displayName = "Beat Saber",
+            packageName = "com.beatgames.beatsaber",
+            latestBinaryId = "bin_bs_1",
+            versionCode = 1037L,
+        )
+
+        val progressEvents = mutableListOf<DownloadProgress>()
+        val result = client.downloadQuestPackage("FRLToken", app, tempDir) { progress ->
+            progressEvents.add(progress)
+        }
+
+        assertTrue(result.apkFile.exists())
+        assertNotNull(result.obbFile)
+        assertTrue(result.obbFile!!.exists())
+        assertEquals("main.1037.com.beatgames.beatsaber.obb", result.obbFile!!.name)
+        assertEquals(1, result.assetFiles.size)
+        assertEquals("pack1.dat", result.assetFiles[0].name)
+        assertEquals(3, downloadedUrls.size)
+        assertTrue(downloadedUrls[0].contains("id=bin_bs_1"))
+        assertTrue(downloadedUrls[1].contains("id=obb_bs_1"))
+        assertEquals("https://cdn.example/pack1.dat", downloadedUrls[2])
+        assertEquals(3, progressEvents.size)
+    }
+}
