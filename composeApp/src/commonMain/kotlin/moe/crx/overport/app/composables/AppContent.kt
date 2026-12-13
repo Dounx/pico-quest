@@ -37,12 +37,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,7 +126,8 @@ fun AppContent(
         ) {
             val snackbarHostState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
-            var selectedTabIndex by remember { mutableIntStateOf(0) }
+            var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+            var pendingOpenFile by remember { mutableStateOf<Pair<String, InputStream>?>(null) }
             var isSearchFocused by remember { mutableStateOf(false) }
             var focusSearchRequestToken by remember { mutableIntStateOf(0) }
             val searchFocusRequester = remember { FocusRequester() }
@@ -137,6 +140,29 @@ fun AppContent(
                 updateViewModel.showUpdateDialog
             val tabsEnabled = !viewModel.working && !viewModel.isApkLoaded() && !hasBlockingOverlay
             val totalTabs = 4
+
+            DisposableEffect(Unit) {
+                onDispose {
+                    runCatching { pendingOpenFile?.second?.close() }
+                }
+            }
+
+            LaunchedEffect(openFlow) {
+                openFlow.collect { incoming ->
+                    if (incoming == null) {
+                        return@collect
+                    }
+                    if (viewModel.working || viewModel.isApkLoaded()) {
+                        runCatching { incoming.second.close() }
+                        return@collect
+                    }
+                    if (pendingOpenFile?.second !== incoming.second) {
+                        runCatching { pendingOpenFile?.second?.close() }
+                    }
+                    pendingOpenFile = incoming
+                    selectedTabIndex = 1
+                }
+            }
 
             fun handleInputCommand(command: PicoInputCommand) {
                 when (command) {
@@ -234,7 +260,8 @@ fun AppContent(
                     snackbarHostState = snackbarHostState,
                     openFile = openFile,
                     saveFile = saveFile,
-                    openFlow = openFlow,
+                    pendingInputFile = pendingOpenFile,
+                    onClearPendingInputFile = { pendingOpenFile = null },
                     saveFlow = saveFlow,
                     foveationPreferences = foveationPreferences,
                     patchListState = patcherListState,

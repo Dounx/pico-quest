@@ -33,7 +33,6 @@ import org.jetbrains.compose.resources.stringResource
 import overportapp.composeapp.generated.resources.Res
 import overportapp.composeapp.generated.resources.picoquest_icon
 import overportapp.composeapp.generated.resources.select_a_file
-import java.awt.Frame
 import java.awt.datatransfer.DataFlavor
 import java.io.File
 import java.io.FileInputStream
@@ -57,8 +56,8 @@ fun main(args: Array<String>) = application {
         val libraryViewModel: QuestLibraryViewModel = viewModel {
             QuestLibraryViewModel(dataDir, platformBridge)
         }
-        val openFlow = remember { MutableSharedFlow<Pair<String, InputStream>?>() }
-        val saveFlow = remember { MutableSharedFlow<OutputStream?>() }
+        val openFlow = remember { MutableSharedFlow<Pair<String, InputStream>?>(extraBufferCapacity = 1) }
+        val saveFlow = remember { MutableSharedFlow<OutputStream?>(extraBufferCapacity = 1) }
         var lastOpenedDirectory by remember { mutableStateOf("") }
         var desktopInputMode by remember { mutableStateOf(PicoInputMode.SMARTYPE_KEYBOARD) }
         val scope = rememberCoroutineScope()
@@ -72,8 +71,13 @@ fun main(args: Array<String>) = application {
             }
 
             scope.launch {
-                lastOpenedDirectory = file.parentFile.absolutePath
-                openFlow.emit(file.name to FileInputStream(file))
+                val stream = runCatching { FileInputStream(file) }.getOrNull()
+                if (stream == null) {
+                    openFlow.emit(null)
+                } else {
+                    lastOpenedDirectory = file.absoluteFile.parentFile?.absolutePath ?: ""
+                    openFlow.emit(file.name to stream)
+                }
             }
         }
 
@@ -116,11 +120,13 @@ fun main(args: Array<String>) = application {
                 libraryViewModel = libraryViewModel,
                 openFile = {
                     val fileDialog = SystemFileChooser(selectFileString).apply {
-                        currentDirectory = File(lastOpenedDirectory)
+                        if (lastOpenedDirectory.isNotBlank()) {
+                            currentDirectory = File(lastOpenedDirectory)
+                        }
                         selectedFile = null
                     }
 
-                    val file = if (fileDialog.showOpenDialog(Frame()) != SystemFileChooser.APPROVE_OPTION) null else {
+                    val file = if (fileDialog.showOpenDialog(window) != SystemFileChooser.APPROVE_OPTION) null else {
                         fileDialog.selectedFile
                     }
 
@@ -128,20 +134,19 @@ fun main(args: Array<String>) = application {
                 },
                 saveFile = { name ->
                     val fileDialog = SystemFileChooser(selectFileString).apply {
-                        currentDirectory = File(lastOpenedDirectory)
-                        selectedFile = File(lastOpenedDirectory, name)
+                        if (lastOpenedDirectory.isNotBlank()) {
+                            currentDirectory = File(lastOpenedDirectory)
+                        }
+                        selectedFile = File(lastOpenedDirectory.ifBlank { "." }, name)
                     }
 
-                    val file = if (fileDialog.showSaveDialog(Frame()) != SystemFileChooser.APPROVE_OPTION) null else {
+                    val file = if (fileDialog.showSaveDialog(window) != SystemFileChooser.APPROVE_OPTION) null else {
                         fileDialog.selectedFile
                     }
 
                     scope.launch {
-                        if (file == null) {
-                            saveFlow.emit(null)
-                        } else {
-                            saveFlow.emit(FileOutputStream(file))
-                        }
+                        val stream = file?.let { runCatching { FileOutputStream(it) }.getOrNull() }
+                        saveFlow.emit(stream)
                     }
                 },
                 openFlow = openFlow,

@@ -29,7 +29,8 @@ fun PatcherScreen(
     snackbarHostState: SnackbarHostState,
     openFile: () -> Unit,
     saveFile: (String) -> Unit,
-    openFlow: MutableSharedFlow<Pair<String, InputStream>?>,
+    pendingInputFile: Pair<String, InputStream>?,
+    onClearPendingInputFile: () -> Unit,
     saveFlow: MutableSharedFlow<OutputStream?>,
     foveationPreferences: FoveationPreferences = FoveationPreferences(),
     patchListState: LazyListState = rememberLazyListState(),
@@ -37,7 +38,6 @@ fun PatcherScreen(
     val strings = LocalAppStrings.current
     val currentStrings by rememberUpdatedState(strings)
     val scope = rememberCoroutineScope()
-    var inputFile by remember { mutableStateOf<Pair<String, InputStream>?>(null) }
     var errorMessage by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var patches by remember { mutableStateOf<Map<String, List<String>>>(mapOf()) }
 
@@ -50,21 +50,6 @@ fun PatcherScreen(
         PatcherProgressStage.COMPILING -> strings.progressCompiling
         PatcherProgressStage.CLEANING -> strings.progressCleaning
         null -> null
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { inputFile?.second?.close() }
-        }
-    }
-
-    LaunchedEffect(openFlow) {
-        openFlow.collect { incoming ->
-            if (incoming?.second !== inputFile?.second) {
-                runCatching { inputFile?.second?.close() }
-            }
-            inputFile = incoming
-        }
     }
 
     LaunchedEffect(saveFlow) {
@@ -117,16 +102,17 @@ fun PatcherScreen(
         )
     }
 
-    if (inputFile != null && !inProgress) {
+    if (pendingInputFile != null && !inProgress) {
         VersionManagerSheet(
             viewModel,
             onCancel = {
-                runCatching { inputFile?.second?.close() }
-                inputFile = null
+                runCatching { pendingInputFile.second.close() }
+                onClearPendingInputFile()
             },
             onSelected = {
+                val (name, stream) = pendingInputFile
+                onClearPendingInputFile()
                 scope.launch {
-                    val (name, stream) = inputFile ?: return@launch
                     try {
                         viewModel.checkout(it, name)
                         viewModel.prepare(stream)
@@ -145,7 +131,6 @@ fun PatcherScreen(
                         errorMessage = currentStrings.unknownError to ex.stackTraceToString()
                     } finally {
                         runCatching { stream.close() }
-                        inputFile = null
                     }
                 }
             }

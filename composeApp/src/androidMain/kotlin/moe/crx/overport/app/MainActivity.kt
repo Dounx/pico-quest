@@ -19,8 +19,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import moe.crx.overport.app.composables.AppContent
 import moe.crx.overport.app.model.MainViewModel
@@ -33,8 +35,8 @@ class MainActivity : ComponentActivity() {
         const val APK_MIMETYPE = "application/vnd.android.package-archive"
     }
 
-    private val externalAuthCallbackFlow = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    private val resumeSignalFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private val externalAuthCallbackChannel = Channel<String>(Channel.BUFFERED)
+    private val resumeSignalChannel = Channel<Unit>(Channel.CONFLATED)
     private val permissionSnapshotFlow = MutableStateFlow(PlatformPermissionSnapshot())
     private lateinit var inputTracker: AndroidInputTracker
     private lateinit var platformBridge: AndroidPlatformAppBridge
@@ -79,7 +81,7 @@ class MainActivity : ComponentActivity() {
             inputTracker.refreshConnectedDevices()
         }
         refreshPermissions()
-        resumeSignalFlow.tryEmit(Unit)
+        resumeSignalChannel.trySend(Unit)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -106,7 +108,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         val dataString = intent?.dataString ?: return
         if (dataString.startsWith("oculus://", ignoreCase = true)) {
-            externalAuthCallbackFlow.tryEmit(dataString)
+            externalAuthCallbackChannel.trySend(dataString)
         }
     }
 
@@ -118,19 +120,19 @@ class MainActivity : ComponentActivity() {
         ) {
             refreshPermissions()
         }
-        val bridge = activity.platformBridge
         val viewModel: MainViewModel = viewModel { MainViewModel(activity.filesDir, BitmapIconResizer) }
         val libraryViewModel: QuestLibraryViewModel = viewModel {
-            QuestLibraryViewModel(activity.filesDir, bridge)
+            QuestLibraryViewModel(activity.filesDir, activity.platformBridge)
         }
+        val activeAndroidBridge = libraryViewModel.platformBridge as? AndroidPlatformAppBridge
         val inputSnapshot by inputTracker.snapshot.collectAsState()
         val permissionSnapshot by permissionSnapshotFlow.collectAsState()
-        val openFlow = remember { MutableSharedFlow<Pair<String, InputStream>?>() }
-        val saveFlow = remember { MutableSharedFlow<OutputStream?>() }
+        val openFlow = remember { MutableSharedFlow<Pair<String, InputStream>?>(extraBufferCapacity = 1) }
+        val saveFlow = remember { MutableSharedFlow<OutputStream?>(extraBufferCapacity = 1) }
         val scope = rememberCoroutineScope()
 
-        LaunchedEffect(bridge) {
-            bridge.eyeTrackingPermissionRequests.collect {
+        LaunchedEffect(activeAndroidBridge) {
+            activeAndroidBridge?.eyeTrackingPermissionRequests?.collect {
                 runCatching {
                     requestEyeTrackingLauncher.launch(AndroidPlatformAppBridge.PICO_EYE_TRACKING_PERMISSION)
                 }
@@ -138,13 +140,13 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(Unit) {
-            externalAuthCallbackFlow.collect { uri ->
+            externalAuthCallbackChannel.receiveAsFlow().collect { uri ->
                 libraryViewModel.handleExternalCallbackUri(uri)
             }
         }
 
         LaunchedEffect(Unit) {
-            resumeSignalFlow.collect {
+            resumeSignalChannel.receiveAsFlow().collect {
                 libraryViewModel.refreshInstalledStates()
             }
         }
