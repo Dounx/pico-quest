@@ -9,8 +9,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import moe.crx.overport.app.ApkInstallResult
@@ -66,6 +69,7 @@ class AppUpdateViewModel(
     }
 
     private val preferencesStore = UpdatePreferencesStore(dataDirectory)
+    private val downloadMutex = Mutex()
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
     private var checkGeneration = 0L
@@ -255,43 +259,49 @@ class AppUpdateViewModel(
             var lastProgress = -1f
 
             try {
-                val updatesDir = File(dataDirectory, "updates")
-                val apkFile = runInterruptible(Dispatchers.IO) {
-                    updateClient.downloadUpdateApk(update, updatesDir) { downloaded, total ->
-                        ensureActive()
-                        val fraction = if (total > 0L) {
-                            (downloaded.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        val now = System.currentTimeMillis()
-                        val isComplete = total > 0L && downloaded >= total
-                        if (isComplete || now - lastEmitMs >= 100L || abs(fraction - lastProgress) >= 0.01f) {
-                            lastEmitMs = now
-                            lastProgress = fraction
-                            viewModelScope.launch(Dispatchers.Main.immediate) {
-                                if (generation == downloadGeneration && updateState is AppUpdateState.Downloading) {
-                                    updateState = AppUpdateState.Downloading(
-                                        update = update,
-                                        progress = fraction,
-                                        downloadedBytes = downloaded,
-                                        totalBytes = total,
-                                    )
+                downloadMutex.withLock {
+                    ensureActive()
+                    val updatesDir = File(dataDirectory, "updates")
+                    val apkFile = runInterruptible(Dispatchers.IO) {
+                        updateClient.downloadUpdateApk(update, updatesDir) { downloaded, total ->
+                            ensureActive()
+                            val fraction = if (total > 0L) {
+                                (downloaded.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            val now = System.currentTimeMillis()
+                            val isComplete = total > 0L && downloaded >= total
+                            if (isComplete || now - lastEmitMs >= 100L || abs(fraction - lastProgress) >= 0.01f) {
+                                lastEmitMs = now
+                                lastProgress = fraction
+                                viewModelScope.launch(Dispatchers.Main.immediate) {
+                                    if (generation == downloadGeneration && updateState is AppUpdateState.Downloading) {
+                                        updateState = AppUpdateState.Downloading(
+                                            update = update,
+                                            progress = fraction,
+                                            downloadedBytes = downloaded,
+                                            totalBytes = total,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    if (generation != downloadGeneration) {
+                        return@withLock
+                    }
+                    triggerInstall(update, apkFile)
                 }
-                if (generation != downloadGeneration) {
-                    return@launch
-                }
-                triggerInstall(update, apkFile)
             } catch (error: CancellationException) {
                 if (generation == downloadGeneration && updateState is AppUpdateState.Downloading) {
                     updateState = AppUpdateState.Available(update)
                 }
                 throw error
             } catch (error: Throwable) {
+                if (!isActive) {
+                    throw CancellationException("Update download cancelled", error)
+                }
                 if (generation == downloadGeneration) {
                     updateState = AppUpdateState.Error(UpdateErrorKind.DOWNLOAD_FAILED, error.message, update)
                 }
