@@ -5,7 +5,15 @@ import java.io.File
 
 class FileTransformer(val file: File) {
     fun replace(input: String, output: String) {
-        file.writeText(Regex(input, RegexOption.DOT_MATCHES_ALL).replace(file.readText(), output))
+        replace(Regex(input, RegexOption.DOT_MATCHES_ALL), output)
+    }
+
+    fun replace(regex: Regex, output: String) {
+        val original = file.readText()
+        val replaced = regex.replace(original, output)
+        if (replaced != original) {
+            file.writeText(replaced)
+        }
     }
 
     fun delete(): Boolean {

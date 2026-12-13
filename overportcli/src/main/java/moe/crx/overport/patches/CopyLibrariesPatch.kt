@@ -5,11 +5,12 @@ import java.io.File
 
 val PATCH_COPY_LIBRARIES = Patch("patch_copy_libraries") {
     selectWorkspace {
-        file.resolve("root/lib").listFiles()?.forEach { archDirectory ->
+        file.resolve("root/lib").listFiles().orEmpty().forEach { archDirectory ->
+            if (!archDirectory.isDirectory) return@forEach
             val arch = getLibraries().resolve("lib/${archDirectory.name}")
 
-            if (arch.exists()) {
-                arch.listFiles().filter { it.name != "libOVRPlugin.so" }.forEach { library ->
+            if (arch.isDirectory) {
+                arch.listFiles().orEmpty().filter { it.isFile && it.name != "libOVRPlugin.so" }.forEach { library ->
                     library.copyTo(File(archDirectory, library.name), true)
                 }
             }

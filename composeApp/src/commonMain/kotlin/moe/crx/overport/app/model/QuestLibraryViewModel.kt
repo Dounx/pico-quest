@@ -265,6 +265,10 @@ class QuestLibraryViewModel(
         appStates.clear()
         coverBitmaps.clear()
         inFlightCovers.clear()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { File(dataDirectory, "quest_downloads").deleteRecursively() }
+            runCatching { File(dataDirectory, "quest_patched").deleteRecursively() }
+        }
     }
 
     override fun onCleared() {
@@ -313,14 +317,26 @@ class QuestLibraryViewModel(
                 }
             }
             installedPackages = detected
+            val installedToClean = mutableListOf<Pair<String, File?>>()
             libraryApps.forEach { app ->
                 val current = appStates[app.appId]
                 if (current !is AppInstallState.Working) {
                     val installed = app.packageName.isNotBlank() && detected.contains(app.packageName)
                     if (installed) {
+                        if (current is AppInstallState.ReadyToInstall) {
+                            installedToClean.add(app.appId to current.patchedApk)
+                        }
                         appStates[app.appId] = AppInstallState.Installed
                     } else if (current is AppInstallState.Installed) {
                         appStates[app.appId] = AppInstallState.Idle
+                    }
+                }
+            }
+            if (installedToClean.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    installedToClean.forEach { (appId, patchedApk) ->
+                        runCatching { patchedApk?.delete() }
+                        runCatching { File(dataDirectory, "quest_downloads/$appId").deleteRecursively() }
                     }
                 }
             }
@@ -517,6 +533,7 @@ class QuestLibraryViewModel(
                     FileOutputStream(outputFile).use { output ->
                         context.export(output)
                     }
+                    runCatching { downloadedPackage.apkFile.delete() }
                     outputFile
                 }
 

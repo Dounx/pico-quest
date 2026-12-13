@@ -1,6 +1,7 @@
 package moe.crx.overport.patching
 
 import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -37,5 +38,26 @@ class FileTransformerTest {
         FileTransformer(file).replaceHex("DE AD BE EF", "00 00 00 00")
 
         assertArrayEquals(original, file.readBytes())
+    }
+
+    @Test
+    fun replaceSkipsWritingUntouchedFilesAndRewritesMatchedFiles(@TempDir tempDir: File) {
+        val untouched = File(tempDir, "untouched.smali").apply {
+            writeText(".class Lfoo/Bar;\nreturn-void\n")
+            setLastModified(1_600_000_000_000L)
+        }
+        val initialMtime = untouched.lastModified()
+
+        FileTransformer(untouched).replace("setDecorFitsSystemWindows", "")
+        assertEquals(initialMtime, untouched.lastModified())
+
+        val matched = File(tempDir, "matched.smali").apply {
+            writeText("invoke-virtual {v0, v1}, Landroid/view/Window;->setDecorFitsSystemWindows(Z)V\nreturn-void")
+        }
+        FileTransformer(matched).replace(
+            "invoke-virtual \\{(\\w+), (\\w+)\\}, Landroid/view/Window;->setDecorFitsSystemWindows\\(Z\\)V",
+            "",
+        )
+        assertEquals("\nreturn-void", matched.readText())
     }
 }

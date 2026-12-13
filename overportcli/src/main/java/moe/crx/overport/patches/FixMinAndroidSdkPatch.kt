@@ -6,6 +6,11 @@ import moe.crx.overport.utils.take
 import moe.crx.overport.utils.takeAttributesEach
 import moe.crx.overport.utils.takeNodesEach
 
+private val SET_DECOR_FITS_REGEX = Regex(
+    "invoke-virtual \\{(\\w+), (\\w+)\\}, Landroid/view/Window;->setDecorFitsSystemWindows\\(Z\\)V",
+    RegexOption.DOT_MATCHES_ALL,
+)
+
 val PATCH_FIX_MIN_ANDROID_SDK = Patch("patch_fix_min_android_sdk") {
     selectManifestJson {
         takeNodesEach({ named("manifest") }) {
@@ -18,15 +23,13 @@ val PATCH_FIX_MIN_ANDROID_SDK = Patch("patch_fix_min_android_sdk") {
     }
 
     selectSmali {
-        replace(
-            "invoke-virtual \\{(\\w+), (\\w+)\\}, Landroid/view/Window;->setDecorFitsSystemWindows\\(Z\\)V", ""
-        )
+        if (readText().contains("setDecorFitsSystemWindows")) {
+            replace(SET_DECOR_FITS_REGEX, "")
+        }
     }
 
     selectSmali("androidx/core/view/WindowCompat\$Api30Impl") {
-        replace(
-            "invoke-virtual \\{(\\w+), (\\w+)\\}, Landroid/view/Window;->setDecorFitsSystemWindows\\(Z\\)V", ""
-        )
+        replace(SET_DECOR_FITS_REGEX, "")
     }
 
     selectSmali("androidx/core/view/WindowInsetsCompat\$TypeImpl30") {
