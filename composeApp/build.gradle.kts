@@ -102,7 +102,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.AppImage)
-            packageName = "overport"
+            packageName = "PicoQuest"
             packageVersion = appVersion
 
             windows {
@@ -115,7 +115,7 @@ compose.desktop {
                 iconFile.set(file("icons/app-icon.png"))
             }
             macOS {
-                dockName = "overport"
+                dockName = "PicoQuest"
                 iconFile.set(file("icons/app-icon.icns"))
             }
         }

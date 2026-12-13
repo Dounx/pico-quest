@@ -10,7 +10,8 @@
 
     <application
             android:allowBackup="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_spatial_launcher"
+            android:roundIcon="@mipmap/ic_spatial_launcher"
             android:label="@string/app_name"
             android:supportsRtl="true"
             android:extractNativeLibs="true"
@@ -19,7 +20,7 @@
             tools:targetApi="36">
         <activity
                 android:name=".MainActivity"
-                android:icon="@mipmap/ic_launcher"
+                android:icon="@mipmap/ic_spatial_launcher"
                 android:exported="true"
                 android:launchMode="singleTop"
                 android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
@@ -34,7 +35,7 @@
                 <data android:scheme="oculus"/>
             </intent-filter>
             <meta-data android:name="pico.vr.position" android:value="near"/>
-            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="OverportSpaceHome"/>
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="PicoQuestSpaceHome"/>
             <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1"/>
             <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x820"/>
             <meta-data android:name="pico.spatial.windowcontainer.defaultsize.unit" android:value="dp"/>
@@ -51,6 +52,8 @@
                     android:name="android.support.FILE_PROVIDER_PATHS"
                     android:resource="@xml/file_paths"/>
         </provider>
+        <meta-data android:name="icon.3d.list" android:resource="@array/icon_3d_list"/>
+        <meta-data android:name="icon.sdf.list" android:resource="@array/icon_sdf_list"/>
         <meta-data android:name="isPUI" android:value="1"/>
         <meta-data android:name="pvr.vrshell.mode" android:value="1"/>
     </application>

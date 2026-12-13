@@ -1,4 +1,5 @@
 <resources>
+    <string name="app_brand_name">PicoQuest</string>
     <string name="select_a_file">Select a file</string>
     <string name="replace_icon_with_icon">Use game icon for replacement</string>
     <string name="replace_icon_with_cover">Use game cover for replacement</string>

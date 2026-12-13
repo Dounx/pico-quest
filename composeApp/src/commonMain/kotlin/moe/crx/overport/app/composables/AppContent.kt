@@ -1,5 +1,6 @@
 package moe.crx.overport.app.composables
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CloudDownload
@@ -23,6 +25,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -39,9 +42,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -63,13 +68,14 @@ import moe.crx.overport.versions.VersionManager
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import overportapp.composeapp.generated.resources.Res
+import overportapp.composeapp.generated.resources.app_brand_name
 import overportapp.composeapp.generated.resources.input_mode_controller
 import overportapp.composeapp.generated.resources.input_mode_eye_hand
 import overportapp.composeapp.generated.resources.input_mode_smartype
 import overportapp.composeapp.generated.resources.input_nav_item
 import overportapp.composeapp.generated.resources.library_nav_item
-import overportapp.composeapp.generated.resources.overport
 import overportapp.composeapp.generated.resources.patcher_nav_item
+import overportapp.composeapp.generated.resources.picoquest_icon
 import overportapp.composeapp.generated.resources.update_available
 import java.io.InputStream
 import java.io.OutputStream
@@ -228,10 +234,17 @@ fun AppContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(
-                                    painterResource(Res.drawable.overport),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(112.dp, 24.dp)
+                                Image(
+                                    painter = painterResource(Res.drawable.picoquest_icon),
+                                    contentDescription = stringResource(Res.string.app_brand_name),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                )
+                                Text(
+                                    text = stringResource(Res.string.app_brand_name),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
                         },

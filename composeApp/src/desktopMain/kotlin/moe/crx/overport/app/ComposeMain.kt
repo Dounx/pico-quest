@@ -31,8 +31,8 @@ import moe.crx.overport.utils.ImageIOIconResizer
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import overportapp.composeapp.generated.resources.Res
+import overportapp.composeapp.generated.resources.picoquest_icon
 import overportapp.composeapp.generated.resources.select_a_file
-import overportapp.composeapp.generated.resources.window_icon
 import java.awt.Frame
 import java.awt.datatransfer.DataFlavor
 import java.io.File
@@ -45,8 +45,8 @@ import java.io.OutputStream
 fun main(args: Array<String>) = application {
     Window(
         onCloseRequest = ::exitApplication,
-        title = "overport",
-        icon = painterResource(Res.drawable.window_icon),
+        title = "PicoQuest",
+        icon = painterResource(Res.drawable.picoquest_icon),
     ) {
         val dataDir = defaultWorkspace()
         dataDir.mkdirs()
