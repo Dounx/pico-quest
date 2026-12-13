@@ -1,6 +1,14 @@
 package moe.crx.overport.app.composables
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,6 +56,7 @@ fun DynamicScaffold(
     modifier: Modifier = Modifier,
 ) {
     val isTablet = screenWidthDp() > 600.dp
+    val stateHolder = rememberSaveableStateHolder()
     val activeInputMode = LocalPicoInputMode.current
     val strings = LocalAppStrings.current
     val hintText = when (activeInputMode) {
@@ -71,12 +81,20 @@ fun DynamicScaffold(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = hintText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
+                    AnimatedContent(
+                        targetState = hintText,
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        },
+                        label = "inputHintFade",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        )
+                    }
                 }
                 if (!isTablet && navigationItems.size > 1) {
                     NavigationBar {
@@ -123,8 +141,31 @@ fun DynamicScaffold(
                 }
             }
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                Crossfade(targetState = selectedIndex) { index ->
-                    navigationItems.getOrNull(index)?.content?.invoke()
+                AnimatedContent(
+                    targetState = selectedIndex,
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        val enterOffset: (Int) -> Int = { size ->
+                            val delta = (size * 0.04f).toInt().coerceIn(16, 48)
+                            if (forward) delta else -delta
+                        }
+                        val exitOffset: (Int) -> Int = { size ->
+                            val delta = (size * 0.03f).toInt().coerceIn(12, 36)
+                            if (forward) -delta else delta
+                        }
+                        if (isTablet) {
+                            (slideInVertically(tween(220), enterOffset) + fadeIn(tween(220))) togetherWith
+                                (slideOutVertically(tween(150), exitOffset) + fadeOut(tween(150)))
+                        } else {
+                            (slideInHorizontally(tween(220), enterOffset) + fadeIn(tween(220))) togetherWith
+                                (slideOutHorizontally(tween(150), exitOffset) + fadeOut(tween(150)))
+                        }
+                    },
+                    label = "tabTransition",
+                ) { index ->
+                    stateHolder.SaveableStateProvider(key = index) {
+                        navigationItems.getOrNull(index)?.content?.invoke()
+                    }
                 }
             }
         }

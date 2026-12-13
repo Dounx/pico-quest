@@ -1,5 +1,8 @@
 package moe.crx.overport.app.composables
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,10 +24,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -79,7 +84,9 @@ fun AppUpdateDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(animationSpec = tween(200)),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
@@ -101,6 +108,11 @@ fun AppUpdateDialog(
                 when (state) {
                     is AppUpdateState.Downloading -> {
                         val percent = (state.progress * 100f).toInt()
+                        val animatedProgress by animateFloatAsState(
+                            targetValue = state.progress.coerceIn(0f, 1f),
+                            animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
+                            label = "dialogUpdateProgress",
+                        )
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -117,7 +129,7 @@ fun AppUpdateDialog(
                                 )
                             }
                             LinearProgressIndicator(
-                                progress = { state.progress.coerceIn(0f, 1f) },
+                                progress = { animatedProgress },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

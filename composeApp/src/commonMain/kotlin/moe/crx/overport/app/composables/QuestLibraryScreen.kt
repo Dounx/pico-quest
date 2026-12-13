@@ -1,5 +1,9 @@
 package moe.crx.overport.app.composables
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +49,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -541,6 +546,7 @@ private fun QuestAppCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(animationSpec = tween(200))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -555,20 +561,31 @@ private fun QuestAppCard(
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (coverBitmap != null) {
-                        Image(
-                            bitmap = coverBitmap,
-                            contentDescription = app.displayName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Apps,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(34.dp),
-                        )
+                    Crossfade(
+                        targetState = coverBitmap,
+                        animationSpec = tween(220),
+                        label = "questCoverFade",
+                    ) { bitmap ->
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = app.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Apps,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -626,6 +643,11 @@ private fun QuestAppCard(
                         InstallStage.PATCHING -> strings.metaStagePatching
                         InstallStage.INSTALLING -> strings.metaStageInstalling
                     }
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = installState.progress.coerceIn(0f, 1f),
+                        animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
+                        label = "questInstallProgress",
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = stageLabel,
@@ -633,7 +655,7 @@ private fun QuestAppCard(
                             color = MaterialTheme.colorScheme.primary,
                         )
                         LinearProgressIndicator(
-                            progress = { installState.progress.coerceIn(0f, 1f) },
+                            progress = { animatedProgress },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(

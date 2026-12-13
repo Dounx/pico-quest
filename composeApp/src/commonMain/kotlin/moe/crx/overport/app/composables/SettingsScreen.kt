@@ -1,5 +1,13 @@
 package moe.crx.overport.app.composables
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -36,10 +44,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -225,6 +235,7 @@ private fun FoveatedRenderingSectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(animationSpec = tween(220))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -344,89 +355,99 @@ private fun FoveatedRenderingSectionCard(
                 }
             }
 
-            if (foveationEnabled) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = strings.foveationLevelLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        FoveationLevel.entries.forEach { level ->
-                            val label = when (level) {
-                                FoveationLevel.LOW -> strings.foveationLevelLow
-                                FoveationLevel.MEDIUM -> strings.foveationLevelMedium
-                                FoveationLevel.HIGH -> strings.foveationLevelHigh
-                                FoveationLevel.TOP_HIGH -> strings.foveationLevelTopHigh
+            AnimatedVisibility(
+                visible = foveationEnabled,
+                enter = expandVertically(tween(240)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(200)) + fadeOut(tween(150)),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = strings.foveationLevelLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FoveationLevel.entries.forEach { level ->
+                                val label = when (level) {
+                                    FoveationLevel.LOW -> strings.foveationLevelLow
+                                    FoveationLevel.MEDIUM -> strings.foveationLevelMedium
+                                    FoveationLevel.HIGH -> strings.foveationLevelHigh
+                                    FoveationLevel.TOP_HIGH -> strings.foveationLevelTopHigh
+                                }
+                                FilterChip(
+                                    selected = preferences.level == level,
+                                    onClick = { onUpdatePreferences(preferences.copy(level = level)) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.height(44.dp),
+                                )
                             }
-                            FilterChip(
-                                selected = preferences.level == level,
-                                onClick = { onUpdatePreferences(preferences.copy(level = level)) },
-                                label = { Text(label) },
-                                modifier = Modifier.height(44.dp),
-                            )
                         }
                     }
-                }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                UpdateToggleRow(
-                    title = strings.foveationDynamicLabel,
-                    subtitle = strings.foveationDynamicDesc,
-                    checked = preferences.dynamicFoveation,
-                    onCheckedChange = { onUpdatePreferences(preferences.copy(dynamicFoveation = it)) },
-                )
+                    UpdateToggleRow(
+                        title = strings.foveationDynamicLabel,
+                        subtitle = strings.foveationDynamicDesc,
+                        checked = preferences.dynamicFoveation,
+                        onCheckedChange = { onUpdatePreferences(preferences.copy(dynamicFoveation = it)) },
+                    )
 
-                UpdateToggleRow(
-                    title = strings.foveationSubsampledLabel,
-                    subtitle = strings.foveationSubsampledDesc,
-                    checked = preferences.subsampledLayout,
-                    onCheckedChange = { onUpdatePreferences(preferences.copy(subsampledLayout = it)) },
-                )
+                    UpdateToggleRow(
+                        title = strings.foveationSubsampledLabel,
+                        subtitle = strings.foveationSubsampledDesc,
+                        checked = preferences.subsampledLayout,
+                        onCheckedChange = { onUpdatePreferences(preferences.copy(subsampledLayout = it)) },
+                    )
 
-                if (preferences.mode == FoveatedRenderingMode.EYE_TRACKED && platformBridge.supportsDirectApkInstall) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
+                    AnimatedVisibility(
+                        visible = preferences.mode == FoveatedRenderingMode.EYE_TRACKED && platformBridge.supportsDirectApkInstall,
+                        enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Visibility,
-                                contentDescription = null,
-                                tint = if (eyeTrackingGranted) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.tertiary
-                                },
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = if (eyeTrackingGranted) {
-                                    strings.foveationEyePermissionGranted
-                                } else {
-                                    strings.foveationEyePermissionNeeded
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (!eyeTrackingGranted) {
-                                OutlinedButton(
-                                    modifier = Modifier.height(42.dp),
-                                    onClick = { platformBridge.requestEyeTrackingPermission() },
-                                ) {
-                                    Text(strings.foveationGrantEyePermission)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    tint = if (eyeTrackingGranted) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.tertiary
+                                    },
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = if (eyeTrackingGranted) {
+                                        strings.foveationEyePermissionGranted
+                                    } else {
+                                        strings.foveationEyePermissionNeeded
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!eyeTrackingGranted) {
+                                    OutlinedButton(
+                                        modifier = Modifier.height(42.dp),
+                                        onClick = { platformBridge.requestEyeTrackingPermission() },
+                                    ) {
+                                        Text(strings.foveationGrantEyePermission)
+                                    }
                                 }
                             }
                         }
@@ -454,6 +475,7 @@ private fun AppUpdateSectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(animationSpec = tween(220))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -540,6 +562,11 @@ private fun AppUpdateSectionCard(
                 }
 
                 is AppUpdateState.Downloading -> {
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = state.progress.coerceIn(0f, 1f),
+                        animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
+                        label = "settingsUpdateProgress",
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "${strings.updateDownloading} ${(state.progress * 100f).toInt()}%",
@@ -547,7 +574,7 @@ private fun AppUpdateSectionCard(
                             color = MaterialTheme.colorScheme.primary,
                         )
                         LinearProgressIndicator(
-                            progress = { state.progress.coerceIn(0f, 1f) },
+                            progress = { animatedProgress },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
