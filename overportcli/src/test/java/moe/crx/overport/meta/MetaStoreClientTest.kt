@@ -270,4 +270,166 @@ class MetaStoreClientTest {
         assertEquals("", result.packageName)
         assertTrue(result.apkFile.name.startsWith("quest_777888-"))
     }
+
+    @Test
+    fun fetchesCoverUrlsPrioritizingTopLevelSquareAndLatestRevisionImages() {
+        var capturedFormBody = ""
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                capturedFormBody = formBody
+                return MetaHttpResponse(
+                    200,
+                    """
+                    {
+                      "data": {
+                        "node": {
+                          "id": "2448060205267927",
+                          "cover_square_image": {
+                            "uri": "https://cdn.example/square_360.png"
+                          },
+                          "firstRevision": {
+                            "nodes": [
+                              {
+                                "pdp_metadata": {
+                                  "translations": {
+                                    "nodes": [
+                                      {
+                                        "locale": "ja_JP",
+                                        "images": { "nodes": [] }
+                                      },
+                                      {
+                                        "locale": "en_US",
+                                        "images": {
+                                          "nodes": [
+                                            { "image_type": "APP_IMG_COVER_LANDSCAPE", "uri": "https://cdn.example/landscape_new.png" },
+                                            { "image_type": "APP_IMG_COVER_SQUARE", "uri": "https://cdn.example/square_new.png" },
+                                            { "image_type": "APP_IMG_ICON", "uri": "https://cdn.example/icon_new.png" }
+                                          ]
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "lastRevision": {
+                            "nodes": [
+                              {
+                                "pdp_metadata": {
+                                  "translations": {
+                                    "nodes": [
+                                      {
+                                        "locale": "en_US",
+                                        "images": {
+                                          "nodes": [
+                                            { "image_type": "APP_IMG_COVER_SQUARE", "uri": "https://cdn.example/square_old.png" },
+                                            { "image_type": "APP_IMG_HERO", "uri": "https://cdn.example/hero_old.png" }
+                                          ]
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val client = MetaStoreClient(transport)
+        val urls = client.fetchAppCoverUrls("FRLToken", "2448060205267927")
+        assertTrue(capturedFormBody.contains("doc_id=${MetaStoreClient.DOC_ID_APP_STORE_METADATA}"))
+        assertEquals(
+            listOf(
+                "https://cdn.example/square_360.png",
+                "https://cdn.example/square_new.png",
+                "https://cdn.example/icon_new.png",
+                "https://cdn.example/landscape_new.png",
+                "https://cdn.example/hero_old.png",
+            ),
+            urls,
+        )
+    }
+
+    @Test
+    fun returnsEmptyCoverUrlsOnHttpFailure() {
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(500, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(500, "Server error")
+            }
+        }
+
+        val client = MetaStoreClient(transport)
+        assertEquals(emptyList<String>(), client.fetchAppCoverUrls("FRLToken", "2448060205267927"))
+    }
+
+    @Test
+    fun toleratesExplicitNullFieldsInCoverMetadataResponse() {
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(
+                    200,
+                    """
+                    {
+                      "data": {
+                        "node": {
+                          "id": "2448060205267927",
+                          "cover_square_image": null,
+                          "firstRevision": {
+                            "nodes": [
+                              null,
+                              {
+                                "pdp_metadata": {
+                                  "translations": {
+                                    "nodes": [
+                                      { "locale": null, "images": { "nodes": null } },
+                                      {
+                                        "locale": "en_US",
+                                        "images": {
+                                          "nodes": [
+                                            null,
+                                            { "image_type": null, "uri": "https://cdn.example/ignored.png" },
+                                            { "image_type": "APP_IMG_ICON", "uri": null },
+                                            { "image_type": "APP_IMG_COVER_SQUARE", "uri": "https://cdn.example/valid_square.png" }
+                                          ]
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val client = MetaStoreClient(transport)
+        assertEquals(
+            listOf("https://cdn.example/valid_square.png"),
+            client.fetchAppCoverUrls("FRLToken", "2448060205267927"),
+        )
+    }
 }

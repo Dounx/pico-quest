@@ -301,7 +301,7 @@ fun QuestLibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(apps, key = { it.appId }) { app ->
-                                LaunchedEffect(app.appId) {
+                                LaunchedEffect(app.appId, viewModel.coverLoadGeneration) {
                                     viewModel.loadCoverIfNeeded(app)
                                 }
                                 QuestAppCard(

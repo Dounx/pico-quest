@@ -218,3 +218,65 @@ internal data class AppBinaryInfoEntry(
     @SerialName("binary")
     val binary: GraphQlBinary? = null,
 )
+
+@Serializable
+internal data class AppStoreMetadataNode(
+    @SerialName("id")
+    val id: String? = null,
+    @SerialName("cover_square_image")
+    val coverSquareImage: MetaImageRef? = null,
+    @SerialName("cover_landscape_image")
+    val coverLandscapeImage: MetaImageRef? = null,
+    @SerialName("icon_image")
+    val iconImage: MetaImageRef? = null,
+    @SerialName("firstRevision")
+    val firstRevision: AppRevisionNodes? = null,
+    @SerialName("lastRevision")
+    val lastRevision: AppRevisionNodes? = null,
+)
+
+@Serializable
+internal data class AppRevisionNodes(
+    @SerialName("nodes")
+    val nodes: List<AppRevisionEntry?>? = null,
+)
+
+@Serializable
+internal data class AppRevisionEntry(
+    @SerialName("pdp_metadata")
+    val pdpMetadata: AppPdpMetadata? = null,
+)
+
+@Serializable
+internal data class AppPdpMetadata(
+    @SerialName("translations")
+    val translations: AppTranslationNodes? = null,
+)
+
+@Serializable
+internal data class AppTranslationNodes(
+    @SerialName("nodes")
+    val nodes: List<AppTranslationEntry?>? = null,
+)
+
+@Serializable
+internal data class AppTranslationEntry(
+    @SerialName("locale")
+    val locale: String? = null,
+    @SerialName("images")
+    val images: AppPdpImageNodes? = null,
+)
+
+@Serializable
+internal data class AppPdpImageNodes(
+    @SerialName("nodes")
+    val nodes: List<AppPdpImage?>? = null,
+)
+
+@Serializable
+internal data class AppPdpImage(
+    @SerialName("image_type")
+    val imageType: String? = null,
+    @SerialName("uri")
+    val uri: String? = null,
+)

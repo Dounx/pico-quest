@@ -106,6 +106,17 @@ class MetaStoreClient(
         const val DOC_ID_ACTIVE_ENTITLEMENTS = "4850747515044496"
         const val DOC_ID_RELEASE_CHANNELS = "3828663700542720"
         const val DOC_ID_BINARY_DETAILS = "4734929166632773"
+        const val DOC_ID_APP_STORE_METADATA = "8571881679548867"
+
+        private val COVER_IMAGE_TYPE_PRIORITY = listOf(
+            "APP_IMG_COVER_SQUARE",
+            "APP_IMG_ICON",
+            "APP_IMG_LAYERED_ICON",
+            "APP_IMG_COVER_LANDSCAPE",
+            "APP_IMG_SMALL_LANDSCAPE",
+            "APP_IMG_COVER_PORTRAIT",
+            "APP_IMG_HERO",
+        )
 
         private const val ASSET_FILES_QUERY =
             "query (\$params: AppBinaryInfoArgs!) { app_binary_info(args: \$params) { info { binary { ... on OculusBinary { id package_name version_code asset_files { edges { node { ... on AssetFile { id file_name uri size is_required } } } } } } } } }"
@@ -197,6 +208,53 @@ class MetaStoreClient(
 
         val binary = envelope.data?.appBinaryInfo?.info?.firstOrNull()?.binary ?: return emptyList()
         return extractAssetFiles(binary)
+    }
+
+    fun fetchAppCoverUrls(accessToken: String, appId: String): List<String> {
+        if (accessToken.isBlank() || appId.isBlank()) {
+            return emptyList()
+        }
+        val variables = json.encodeToString(mapOf("applicationID" to appId))
+        val encodedToken = URLEncoder.encode(accessToken, StandardCharsets.UTF_8.name())
+        val encodedVars = URLEncoder.encode(variables, StandardCharsets.UTF_8.name())
+        val formBody = "access_token=$encodedToken&variables=$encodedVars&doc_id=$DOC_ID_APP_STORE_METADATA"
+        val response = runCatching {
+            transport.postForm(OCULUS_GRAPHQL_URL, formBody)
+        }.getOrNull() ?: return emptyList()
+        if (response.statusCode !in 200..299) {
+            return emptyList()
+        }
+        val node = runCatching {
+            json.decodeFromString<NodeEnvelope<AppStoreMetadataNode>>(response.body).data?.node
+        }.getOrNull() ?: return emptyList()
+
+        return extractCoverUrls(node)
+    }
+
+    private fun extractCoverUrls(node: AppStoreMetadataNode): List<String> {
+        val urls = LinkedHashSet<String>()
+        node.coverSquareImage?.uri?.takeIf { it.isNotBlank() }?.let { urls.add(it) }
+        node.iconImage?.uri?.takeIf { it.isNotBlank() }?.let { urls.add(it) }
+        node.coverLandscapeImage?.uri?.takeIf { it.isNotBlank() }?.let { urls.add(it) }
+
+        val revisionImagesByType = LinkedHashMap<String, String>()
+        listOf(node.firstRevision, node.lastRevision).forEach { revisions ->
+            revisions?.nodes.orEmpty().filterNotNull().forEach { revision ->
+                revision.pdpMetadata?.translations?.nodes.orEmpty().filterNotNull().forEach { translation ->
+                    translation.images?.nodes.orEmpty().filterNotNull().forEach { image ->
+                        val type = image.imageType
+                        val uri = image.uri
+                        if (!type.isNullOrBlank() && !uri.isNullOrBlank()) {
+                            revisionImagesByType.putIfAbsent(type, uri)
+                        }
+                    }
+                }
+            }
+        }
+        COVER_IMAGE_TYPE_PRIORITY.forEach { imageType ->
+            revisionImagesByType[imageType]?.let { urls.add(it) }
+        }
+        return urls.toList()
     }
 
     fun buildBinaryDownloadUrl(binaryId: String, accessToken: String): String {

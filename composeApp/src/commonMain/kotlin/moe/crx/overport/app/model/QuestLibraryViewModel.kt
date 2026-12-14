@@ -26,6 +26,7 @@ import kotlin.math.abs
 import moe.crx.overport.app.ApkInstallResult
 import moe.crx.overport.app.PlatformAppBridge
 import moe.crx.overport.app.decodeBitmapSampled
+import moe.crx.overport.config.getApplicationInfo
 import moe.crx.overport.foveation.FoveationPreferencesStore
 import moe.crx.overport.meta.MetaAccountSession
 import moe.crx.overport.meta.MetaAuthClient
@@ -42,6 +43,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.Base64
 import java.util.UUID
 
 enum class LibraryFilterMode {
@@ -117,8 +119,8 @@ class QuestLibraryViewModel(
     private val appWorkMutexes = mutableMapOf<String, Mutex>()
     private val pendingReadyRestore = mutableMapOf<String, AppInstallState.ReadyToInstall>()
     private val runtimeCheckoutMutex = Mutex()
-    private val coverLoadSemaphore = Semaphore(4)
-    private val inFlightCovers = mutableSetOf<String>()
+    private val coverLoadSemaphore = Semaphore(6)
+    private val coverJobs = mutableMapOf<String, Job>()
     private val resolvedPackages = mutableMapOf<String, String>()
     private val coverCacheDir = File(dataDirectory, "cover_cache")
     private var installedPackages by mutableStateOf<Set<String>>(emptySet())
@@ -155,6 +157,9 @@ class QuestLibraryViewModel(
 
     val appStates = mutableStateMapOf<String, AppInstallState>()
     val coverBitmaps = mutableStateMapOf<String, ImageBitmap?>()
+
+    var coverLoadGeneration by mutableStateOf(0)
+        private set
 
     init {
         val restored = sessionStore.load()
@@ -285,8 +290,9 @@ class QuestLibraryViewModel(
         installedPackages = emptySet()
         libraryError = null
         appStates.clear()
+        coverJobs.values.forEach { it.cancel() }
+        coverJobs.clear()
         coverBitmaps.clear()
-        inFlightCovers.clear()
         resolvedPackages.clear()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { File(dataDirectory, "quest_downloads").deleteRecursively() }
@@ -297,6 +303,8 @@ class QuestLibraryViewModel(
     override fun onCleared() {
         activeJobs.values.forEach { it.cancel() }
         activeJobs.clear()
+        coverJobs.values.forEach { it.cancel() }
+        coverJobs.clear()
         pendingReadyRestore.clear()
         refreshLibraryJob?.cancel()
         refreshInstalledJob?.cancel()
@@ -327,6 +335,7 @@ class QuestLibraryViewModel(
                         app
                     }
                 }
+                coverLoadGeneration++
                 refreshInstalledStates()
             } catch (error: CancellationException) {
                 throw error
@@ -421,46 +430,127 @@ class QuestLibraryViewModel(
     }
 
     fun loadCoverIfNeeded(app: QuestLibraryApp) {
-        if (coverBitmaps[app.appId] != null || !inFlightCovers.add(app.appId)) {
+        val session = accountSession ?: return
+        if (coverBitmaps[app.appId] != null || coverJobs[app.appId]?.isActive == true) {
             return
         }
-        val url = app.coverSquareUrl.ifBlank { app.coverLandscapeUrl }
-        if (url.isBlank()) {
-            inFlightCovers.remove(app.appId)
-            return
-        }
-        viewModelScope.launch {
+        val effectivePackage = app.packageName.ifBlank { resolvedPackages[app.appId].orEmpty() }
+        var jobRef: Job? = null
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val bitmap = coverLoadSemaphore.withPermit {
                     withContext(Dispatchers.IO) {
-                        val safeId = app.appId.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                        val cacheFile = File(coverCacheDir, "${safeId}_${url.hashCode().toUInt().toString(16)}.img")
-                        val cachedBytes = if (cacheFile.isFile && cacheFile.length() > 0L) {
-                            runCatching { cacheFile.readBytes() }.getOrNull()
-                        } else {
-                            null
-                        }
-                        val bytes = cachedBytes ?: runCatching {
-                            HttpUtil.download(url, timeout = 15_000)
-                        }.onSuccess { downloaded ->
-                            runCatching {
-                                coverCacheDir.mkdirs()
-                                val tmp = File(coverCacheDir, "${cacheFile.name}.tmp")
-                                tmp.writeBytes(downloaded)
-                                if (!tmp.renameTo(cacheFile)) {
-                                    cacheFile.writeBytes(downloaded)
-                                    tmp.delete()
-                                }
-                            }
-                        }.getOrNull()
-                        bytes?.decodeBitmapSampled(maxDimensionPx = 320)
+                        loadCoverBitmap(session.accessToken, app, effectivePackage)
                     }
                 }
-                if (bitmap != null && accountSession != null) {
+                if (bitmap != null && accountSession === session) {
                     coverBitmaps[app.appId] = bitmap
                 }
             } finally {
-                inFlightCovers.remove(app.appId)
+                if (coverJobs[app.appId] === jobRef) {
+                    coverJobs.remove(app.appId)
+                }
+            }
+        }
+        jobRef = job
+        coverJobs[app.appId] = job
+        job.start()
+    }
+
+    private suspend fun loadCoverBitmap(
+        accessToken: String,
+        app: QuestLibraryApp,
+        effectivePackage: String,
+    ): ImageBitmap? {
+        val safeId = app.appId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val cacheFile = File(coverCacheDir, "$safeId.img")
+        if (cacheFile.isFile && cacheFile.length() > 0L) {
+            val cachedBitmap = runCatching {
+                cacheFile.readBytes().decodeBitmapSampled(maxDimensionPx = 320)
+            }.getOrNull()
+            if (cachedBitmap != null) {
+                return cachedBitmap
+            }
+            runCatching { cacheFile.delete() }
+        }
+
+        val attemptedUrls = mutableSetOf<String>()
+        val initialUrls = listOf(app.coverSquareUrl, app.coverLandscapeUrl)
+            .filter { it.isNotBlank() }
+            .distinct()
+        downloadFirstDecodableCover(initialUrls, attemptedUrls, cacheFile)?.let { return it }
+
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val metadataUrls = runCatching {
+            storeClient.fetchAppCoverUrls(accessToken, app.appId)
+        }.getOrDefault(emptyList())
+        downloadFirstDecodableCover(metadataUrls, attemptedUrls, cacheFile)?.let { return it }
+
+        kotlin.coroutines.coroutineContext.ensureActive()
+        if (effectivePackage.isNotBlank()) {
+            val fallbackBytes = runCatching {
+                val info = getApplicationInfo(effectivePackage)
+                val imagesByType = info?.images?.associateBy { it.imageType }.orEmpty()
+                val encoded = (imagesByType["APP_IMG_COVER_SQUARE"] ?: imagesByType["APP_IMG_ICON"])?.uri
+                encoded?.takeIf { it.isNotBlank() }?.let { Base64.getDecoder().decode(it) }
+            }.getOrNull()
+            if (fallbackBytes != null) {
+                val decoded = runCatching {
+                    fallbackBytes.decodeBitmapSampled(maxDimensionPx = 320)
+                }.getOrNull()
+                if (decoded != null) {
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    writeCoverCache(cacheFile, fallbackBytes)
+                    return decoded
+                }
+            }
+        }
+
+        return null
+    }
+
+    private suspend fun downloadFirstDecodableCover(
+        urls: List<String>,
+        attemptedUrls: MutableSet<String>,
+        cacheFile: File,
+    ): ImageBitmap? {
+        for (url in urls) {
+            if (!attemptedUrls.add(url)) {
+                continue
+            }
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val downloaded = runCatching {
+                HttpUtil.download(url, timeout = 15_000)
+            }.getOrNull() ?: continue
+            val decoded = runCatching {
+                downloaded.decodeBitmapSampled(maxDimensionPx = 320)
+            }.getOrNull()
+            if (decoded != null) {
+                kotlin.coroutines.coroutineContext.ensureActive()
+                writeCoverCache(cacheFile, downloaded)
+                return decoded
+            }
+        }
+        return null
+    }
+
+    private fun writeCoverCache(cacheFile: File, bytes: ByteArray) {
+        runCatching {
+            coverCacheDir.mkdirs()
+            val tmp = File(coverCacheDir, "${cacheFile.name}.${UUID.randomUUID().toString().take(8)}.tmp")
+            try {
+                tmp.writeBytes(bytes)
+                val moved = runCatching {
+                    Files.move(tmp.toPath(), cacheFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    true
+                }.getOrDefault(false)
+                if (!moved && !tmp.renameTo(cacheFile)) {
+                    cacheFile.writeBytes(bytes)
+                }
+            } finally {
+                if (tmp.exists()) {
+                    tmp.delete()
+                }
             }
         }
     }
