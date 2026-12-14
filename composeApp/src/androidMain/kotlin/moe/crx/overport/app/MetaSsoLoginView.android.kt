@@ -2,6 +2,7 @@ package moe.crx.overport.app
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -159,6 +160,10 @@ actual fun MetaSsoLoginView(
                     .weight(1f),
                 factory = { context ->
                     WebView(context).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
                         isFocusable = true
                         isFocusableInTouchMode = true
                         settings.javaScriptEnabled = true
