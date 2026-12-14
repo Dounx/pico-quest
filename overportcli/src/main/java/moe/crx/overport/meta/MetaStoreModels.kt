@@ -106,8 +106,12 @@ internal data class EntitlementApplication(
     val coverLandscapeImage: MetaImageRef? = null,
     @SerialName("latest_supported_binary")
     val latestSupportedBinary: GraphQlBinary? = null,
+    @SerialName("live_release_channel")
+    val liveReleaseChannel: GraphQlReleaseChannel? = null,
     @SerialName("release_channels")
     val releaseChannels: ReleaseChannelNodes? = null,
+    @SerialName("supportedBinaries")
+    val supportedBinaries: BinaryEdgeContainer? = null,
 )
 
 @Serializable
@@ -124,6 +128,34 @@ internal data class GraphQlReleaseChannel(
     val channelName: String = "",
     @SerialName("latest_supported_binary")
     val latestSupportedBinary: GraphQlBinary? = null,
+    @SerialName("binaries")
+    val binaries: BinaryEdgeContainer? = null,
+    @SerialName("application")
+    val application: ReleaseChannelApplication? = null,
+)
+
+@Serializable
+internal data class ReleaseChannelApplication(
+    @SerialName("id")
+    val id: String = "",
+    @SerialName("primary_binaries")
+    val primaryBinaries: BinaryEdgeContainer? = null,
+)
+
+@Serializable
+internal data class BinaryEdgeContainer(
+    @SerialName("nodes")
+    val nodes: List<GraphQlBinary> = emptyList(),
+    @SerialName("edges")
+    val edges: List<BinaryEdge> = emptyList(),
+) {
+    fun allBinaries(): List<GraphQlBinary> = nodes + edges.mapNotNull { it.node }
+}
+
+@Serializable
+internal data class BinaryEdge(
+    @SerialName("node")
+    val node: GraphQlBinary? = null,
 )
 
 @Serializable
@@ -152,7 +184,10 @@ internal data class GraphQlBinary(
     val assetFiles: AssetFileContainer? = null,
 ) {
     fun effectiveVersionCode(): Long = if (versionCode > 0L) versionCode else versionCodeCamel
-    fun effectiveSizeBytes(): Long = size.toLongOrNull() ?: totalInstalledSpace.toLongOrNull() ?: 0L
+    fun effectiveSizeBytes(): Long =
+        size.toLongOrNull()?.takeIf { it > 0L }
+            ?: totalInstalledSpace.toLongOrNull()?.takeIf { it > 0L }
+            ?: 0L
 }
 
 @Serializable
@@ -193,6 +228,32 @@ internal data class NodeEnvelope<T>(
 internal data class NodeWrapper<T>(
     @SerialName("node")
     val node: T? = null,
+)
+
+@Serializable
+internal data class ItemEnvelope<T>(
+    @SerialName("data")
+    val data: ItemWrapper<T>? = null,
+)
+
+@Serializable
+internal data class ItemWrapper<T>(
+    @SerialName("item")
+    val item: T? = null,
+)
+
+@Serializable
+internal data class GraphQlErrorEnvelope(
+    @SerialName("error")
+    val error: GraphQlErrorDetail? = null,
+    @SerialName("errors")
+    val errors: List<GraphQlErrorDetail> = emptyList(),
+)
+
+@Serializable
+internal data class GraphQlErrorDetail(
+    @SerialName("message")
+    val message: String = "",
 )
 
 @Serializable

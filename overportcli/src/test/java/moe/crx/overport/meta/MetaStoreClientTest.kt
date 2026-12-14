@@ -2,10 +2,14 @@ package moe.crx.overport.meta
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 class MetaStoreClientTest {
     @Test
@@ -431,5 +435,371 @@ class MetaStoreClientTest {
             listOf("https://cdn.example/valid_square.png"),
             client.fetchAppCoverUrls("FRLToken", "2448060205267927"),
         )
+    }
+
+    @Test
+    fun fallsBackToMoreBinaryDetailsWhenPrimaryBinaryDetailsReturns500(@TempDir tempDir: File) {
+        val downloadedUrls = mutableListOf<String>()
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return when {
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_BINARY_DETAILS}") ->
+                        MetaHttpResponse(500, """{"errors":[{"message":"Internal error"}]}""")
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_MORE_BINARY_DETAILS}") ->
+                        MetaHttpResponse(
+                            200,
+                            """
+                            {
+                              "data": {
+                                "node": {
+                                  "id": "bin_bs_1",
+                                  "package_name": "com.beatgames.beatsaber",
+                                  "version": "1.47.0",
+                                  "version_code": 3714,
+                                  "size": "4096",
+                                  "obb_binary": {
+                                    "id": "obb_fallback_1",
+                                    "file_name": "main.3714.com.beatgames.beatsaber.obb",
+                                    "size": "8192"
+                                  }
+                                }
+                              }
+                            }
+                            """.trimIndent()
+                        )
+                    else -> MetaHttpResponse(200, "{}")
+                }
+            }
+        }
+        val fakeDownloader = object : MetaBinaryDownloader {
+            override fun downloadFile(
+                url: String,
+                destination: File,
+                onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+            ) {
+                downloadedUrls.add(url)
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(byteArrayOf(1, 2, 3, 4))
+                onBytesRead(4L, 4L)
+            }
+        }
+
+        val client = MetaStoreClient(transport, fakeDownloader, retryDelayMs = 0L)
+        val app = QuestLibraryApp(
+            appId = "2448060205267927",
+            displayName = "Beat Saber",
+            latestBinaryId = "bin_bs_1",
+        )
+
+        val result = client.downloadQuestPackage("FRLToken", app, tempDir)
+        assertTrue(result.apkFile.exists())
+        assertNotNull(result.obbFile)
+        assertEquals("main.3714.com.beatgames.beatsaber.obb", result.obbFile!!.name)
+        assertEquals("com.beatgames.beatsaber", result.packageName)
+        assertEquals(2, downloadedUrls.size)
+        assertTrue(downloadedUrls[0].contains("id=bin_bs_1"))
+        assertTrue(downloadedUrls[1].contains("id=obb_fallback_1"))
+    }
+
+    @Test
+    fun fallsBackToReleaseChannelReleasesForObbWhenBothBinaryDetailQueriesReturn500(@TempDir tempDir: File) {
+        val downloadedUrls = mutableListOf<String>()
+        val encodedStoreToken = URLEncoder.encode(MetaStoreClient.OCULUS_STORE_TOKEN, StandardCharsets.UTF_8.name())
+
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return when {
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_BINARY_DETAILS}") ->
+                        MetaHttpResponse(500, "{}")
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_MORE_BINARY_DETAILS}") ->
+                        MetaHttpResponse(500, "{}")
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_RELEASE_CHANNELS}") &&
+                        formBody.contains("access_token=$encodedStoreToken") ->
+                        MetaHttpResponse(
+                            200,
+                            """
+                            {
+                              "data": {
+                                "node": {
+                                  "id": "2448060205267927",
+                                  "release_channels": {
+                                    "nodes": [
+                                      {
+                                        "id": "703449633385683",
+                                        "channel_name": "LIVE",
+                                        "latest_supported_binary": {
+                                          "id": "41129280523385746",
+                                          "version": "1.47.0",
+                                          "version_code": 3714
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                            """.trimIndent()
+                        )
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_RELEASE_CHANNELS}") ->
+                        MetaHttpResponse(500, "{}")
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_RELEASE_CHANNEL_RELEASES}") &&
+                        formBody.contains("access_token=$encodedStoreToken") ->
+                        MetaHttpResponse(
+                            200,
+                            """
+                            {
+                              "data": {
+                                "node": {
+                                  "id": "703449633385683",
+                                  "channel_name": "LIVE",
+                                  "latest_supported_binary": {
+                                    "id": "41129280523385746",
+                                    "version": "1.47.0",
+                                    "version_code": 3714,
+                                    "obb_binary": {
+                                      "id": "41129271000053365"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            """.trimIndent()
+                        )
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_RELEASE_CHANNEL_RELEASES}") ->
+                        MetaHttpResponse(500, "{}")
+                    else -> MetaHttpResponse(200, "{}")
+                }
+            }
+        }
+        val fakeDownloader = object : MetaBinaryDownloader {
+            override fun downloadFile(
+                url: String,
+                destination: File,
+                onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+            ) {
+                downloadedUrls.add(url)
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(byteArrayOf(1, 2, 3))
+                onBytesRead(3L, 3L)
+            }
+        }
+
+        val client = MetaStoreClient(transport, fakeDownloader, retryDelayMs = 0L)
+        val app = QuestLibraryApp(
+            appId = "2448060205267927",
+            displayName = "Beat Saber",
+            latestBinaryId = "41129280523385746",
+        )
+
+        val result = client.downloadQuestPackage("FRLToken", app, tempDir)
+        assertTrue(result.apkFile.exists())
+        assertNotNull(result.obbFile)
+        assertEquals("main.3714.quest_2448060205267927.obb", result.obbFile!!.name)
+        assertEquals(3714L, result.versionCode)
+        assertEquals(2, downloadedUrls.size)
+        assertTrue(downloadedUrls[0].contains("id=41129280523385746"))
+        assertTrue(downloadedUrls[1].contains("id=41129271000053365"))
+    }
+
+    @Test
+    fun downloadsApkEvenWhenAllBinaryDetailEnrichmentQueriesReturn500(@TempDir tempDir: File) {
+        val downloadedUrls = mutableListOf<String>()
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(500, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(500, """{"errors":[{"message":"Meta backend failure"}]}""")
+            }
+        }
+        val fakeDownloader = object : MetaBinaryDownloader {
+            override fun downloadFile(
+                url: String,
+                destination: File,
+                onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+            ) {
+                downloadedUrls.add(url)
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(byteArrayOf(7, 8, 9))
+                onBytesRead(3L, 3L)
+            }
+        }
+
+        val client = MetaStoreClient(transport, fakeDownloader, retryDelayMs = 0L)
+        val app = QuestLibraryApp(
+            appId = "1921533091289407",
+            displayName = "SUPERHOT VR",
+            latestBinaryId = "28585422647807089",
+            versionCode = 178L,
+        )
+
+        val result = client.downloadQuestPackage("FRLToken", app, tempDir)
+        assertTrue(result.apkFile.exists())
+        assertNull(result.obbFile)
+        assertEquals(1, downloadedUrls.size)
+        assertTrue(downloadedUrls[0].contains("id=28585422647807089"))
+    }
+
+    @Test
+    fun resolvesBlankLatestBinaryIdViaStoreFallbackWhenReleaseChannelsReturn500(@TempDir tempDir: File) {
+        val downloadedUrls = mutableListOf<String>()
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return when {
+                    formBody.contains("doc_id=${MetaStoreClient.DOC_ID_APP_DETAILS_STORE}") ->
+                        MetaHttpResponse(
+                            200,
+                            """
+                            {
+                              "data": {
+                                "item": {
+                                  "id": "2448060205267927",
+                                  "display_name": "Beat Saber",
+                                  "latest_supported_binary": {
+                                    "__typename": "AndroidBinary",
+                                    "id": "41129280523385746",
+                                    "version": "1.47.0",
+                                    "total_installed_space": "1821411015"
+                                  }
+                                }
+                              }
+                            }
+                            """.trimIndent()
+                        )
+                    else -> MetaHttpResponse(500, "{}")
+                }
+            }
+        }
+        val fakeDownloader = object : MetaBinaryDownloader {
+            override fun downloadFile(
+                url: String,
+                destination: File,
+                onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+            ) {
+                downloadedUrls.add(url)
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(byteArrayOf(1, 2))
+                onBytesRead(2L, 2L)
+            }
+        }
+
+        val client = MetaStoreClient(transport, fakeDownloader, retryDelayMs = 0L)
+        val app = QuestLibraryApp(
+            appId = "2448060205267927",
+            displayName = "Beat Saber",
+        )
+
+        val resolved = client.resolveAppBinary("FRLToken", app)
+        assertEquals("41129280523385746", resolved.latestBinaryId)
+        assertEquals(1821411015L, resolved.binarySizeBytes)
+
+        val result = client.downloadQuestPackage("FRLToken", app, tempDir)
+        assertTrue(result.apkFile.exists())
+        assertEquals(1, downloadedUrls.size)
+        assertTrue(downloadedUrls[0].contains("id=41129280523385746"))
+    }
+
+    @Test
+    fun retriesTransient500AndIncludesDocIdAndErrorDetailOnPersistentFailure() {
+        var transientAttempts = 0
+        val transientTransport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                transientAttempts++
+                return if (transientAttempts == 1) {
+                    MetaHttpResponse(500, """{"errors":[{"message":"Temporary hiccup"}]}""")
+                } else {
+                    MetaHttpResponse(200, """{"data":{"viewer":{"user":{"active_entitlements":{"nodes":[]}}}}}""")
+                }
+            }
+        }
+
+        val transientClient = MetaStoreClient(transientTransport, retryDelayMs = 0L)
+        assertEquals(emptyList<QuestLibraryApp>(), transientClient.fetchOwnedQuestApps("FRLToken"))
+        assertEquals(2, transientAttempts)
+
+        val failingTransport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(500, """{"errors":[{"message":"Server overloaded"}]}""")
+            }
+        }
+
+        val failingClient = MetaStoreClient(failingTransport, retryDelayMs = 0L)
+        val error = assertThrows(MetaStoreException::class.java) {
+            failingClient.fetchOwnedQuestApps("FRLToken")
+        }
+        assertTrue(error.message!!.contains("HTTP 500"))
+        assertTrue(error.message!!.contains("doc_id=${MetaStoreClient.DOC_ID_ACTIVE_ENTITLEMENTS}"))
+        assertTrue(error.message!!.contains("Server overloaded"))
+    }
+
+    @Test
+    fun coercesNullFieldsInBinaryDetailsWithoutFailingDeserialization() {
+        val transport = object : MetaHttpTransport {
+            override fun postJson(url: String, jsonBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return MetaHttpResponse(404, "{}")
+            }
+
+            override fun postForm(url: String, formBody: String, headers: Map<String, String>): MetaHttpResponse {
+                return if (formBody.contains("doc_id=${MetaStoreClient.DOC_ID_BINARY_DETAILS}")) {
+                    MetaHttpResponse(
+                        200,
+                        """
+                        {
+                          "data": {
+                            "node": {
+                              "id": "bin_null_fields",
+                              "package_name": null,
+                              "version": null,
+                              "size": null,
+                              "obb_binary": {
+                                "id": "obb_1",
+                                "file_name": null,
+                                "size": null
+                              }
+                            }
+                          }
+                        }
+                        """.trimIndent()
+                    )
+                } else {
+                    MetaHttpResponse(200, "{}")
+                }
+            }
+        }
+
+        val client = MetaStoreClient(transport, retryDelayMs = 0L)
+        val resolved = client.resolveAppBinary(
+            "FRLToken",
+            QuestLibraryApp(
+                appId = "123",
+                displayName = "Null Fields App",
+                latestBinaryId = "bin_null_fields",
+                obbSizeBytes = 999L,
+            ),
+        )
+        assertEquals("obb_1", resolved.obbBinaryId)
+        assertEquals(999L, resolved.obbSizeBytes)
+        assertEquals("", resolved.packageName)
     }
 }
