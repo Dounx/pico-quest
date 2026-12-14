@@ -25,9 +25,11 @@ data class QuestLibraryApp(
     val versionName: String = "",
     val versionCode: Long = 0L,
     val binarySizeBytes: Long = 0L,
+    val binaryDownloadUri: String = "",
     val obbBinaryId: String? = null,
     val obbFileName: String? = null,
     val obbSizeBytes: Long = 0L,
+    val obbDownloadUri: String? = null,
     val assetFiles: List<QuestAssetFile> = emptyList(),
 )
 
@@ -106,6 +108,8 @@ internal data class EntitlementApplication(
     val coverLandscapeImage: MetaImageRef? = null,
     @SerialName("latest_supported_binary")
     val latestSupportedBinary: GraphQlBinary? = null,
+    @SerialName("viewer_release_channel")
+    val viewerReleaseChannel: GraphQlReleaseChannel? = null,
     @SerialName("live_release_channel")
     val liveReleaseChannel: GraphQlReleaseChannel? = null,
     @SerialName("release_channels")
@@ -178,6 +182,8 @@ internal data class GraphQlBinary(
     val size: String = "0",
     @SerialName("total_installed_space")
     val totalInstalledSpace: String = "0",
+    @SerialName("uri")
+    val uri: String = "",
     @SerialName("obb_binary")
     val obbBinary: GraphQlAssetFile? = null,
     @SerialName("asset_files")

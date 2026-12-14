@@ -918,7 +918,7 @@ private fun QuestAppCard(
                             text = installState.error.resolve(strings),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
-                            maxLines = 2,
+                            maxLines = 4,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Button(

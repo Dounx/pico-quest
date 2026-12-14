@@ -12,7 +12,13 @@ import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-class MetaStoreException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+open class MetaStoreException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+class MetaBinaryHttpException(
+    val statusCode: Int,
+    message: String,
+    cause: Throwable? = null,
+) : MetaStoreException(message, cause)
 
 interface MetaBinaryDownloader {
     fun downloadFile(
@@ -43,13 +49,15 @@ class DefaultMetaBinaryDownloader(
             connection.readTimeout = readTimeoutMs
             connection.setRequestProperty("User-Agent", "OculusGraphQLApiLib/1.0")
             val code = connection.responseCode
-            if (code in 300..399) {
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                 val nextLocation = connection.getHeaderField("Location")
                 connection.disconnect()
-                if (nextLocation.isNullOrBlank() || redirects >= 5) {
+                if (nextLocation.isNullOrBlank() || redirects >= 10) {
                     throw MetaStoreException("Too many redirects while downloading binary.")
                 }
-                currentUrl = URI(currentUrl).resolve(nextLocation).toString()
+                currentUrl = runCatching {
+                    URI(currentUrl).resolve(nextLocation).toString()
+                }.getOrElse { nextLocation }
                 redirects++
             } else {
                 break
@@ -59,7 +67,7 @@ class DefaultMetaBinaryDownloader(
         try {
             val status = connection.responseCode
             if (status !in 200..299) {
-                throw MetaStoreException("Binary download failed with HTTP $status.")
+                throw MetaBinaryHttpException(status, "Binary download failed with HTTP $status.")
             }
             val totalBytes = connection.contentLengthLong.coerceAtLeast(0L)
             val tempFile = File(destination.parentFile, "${destination.name}.part")
@@ -139,6 +147,15 @@ class MetaStoreClient(
             "ANDROID_6DOF",
         )
 
+        private val STORE_FALLBACK_HMD_TYPES = listOf(
+            null,
+            "EUREKA",
+            "HOLLYWOOD",
+            "MONTEREY",
+        )
+
+        private const val MAX_FALLBACK_BINARY_CANDIDATES = 4
+
         private val json = Json {
             ignoreUnknownKeys = true
             coerceInputValues = true
@@ -214,6 +231,15 @@ class MetaStoreClient(
             }
         }
 
+        return enrichBinaryMetadata(accessToken, resolved, releaseChannelId)
+    }
+
+    private fun enrichBinaryMetadata(
+        accessToken: String,
+        app: QuestLibraryApp,
+        releaseChannelId: String? = null,
+    ): QuestLibraryApp {
+        var resolved = app
         if (resolved.latestBinaryId.isNotBlank()) {
             val detailBinary = fetchBinaryDetails(accessToken, resolved.latestBinaryId)
             if (detailBinary != null) {
@@ -239,12 +265,37 @@ class MetaStoreClient(
                 fetchAssetFiles(accessToken, resolved.appId, resolved.versionCode)
             }.getOrDefault(emptyList())
             if (assets.isNotEmpty()) {
-                val mergedAssets = (resolved.assetFiles + assets).distinctBy { it.fileName.ifBlank { it.id } }
-                resolved = resolved.copy(assetFiles = mergedAssets)
+                resolved = resolved.copy(assetFiles = mergeAssetFiles(resolved.assetFiles, assets))
             }
         }
 
         return resolved
+    }
+
+    private fun mergeAssetFiles(
+        existing: List<QuestAssetFile>,
+        incoming: List<QuestAssetFile>,
+    ): List<QuestAssetFile> {
+        val merged = LinkedHashMap<String, QuestAssetFile>()
+        (existing + incoming).forEach { asset ->
+            val key = asset.id.ifBlank { asset.fileName }
+            if (key.isBlank()) {
+                return@forEach
+            }
+            val current = merged[key]
+            merged[key] = if (current == null) {
+                asset
+            } else {
+                current.copy(
+                    id = current.id.ifBlank { asset.id },
+                    fileName = current.fileName.ifBlank { asset.fileName },
+                    uri = current.uri.ifBlank { asset.uri },
+                    sizeBytes = current.sizeBytes.takeIf { it > 0L } ?: asset.sizeBytes,
+                    isRequired = current.isRequired || asset.isRequired,
+                )
+            }
+        }
+        return merged.values.toList()
     }
 
     private fun fetchReleaseChannelApp(
@@ -274,11 +325,16 @@ class MetaStoreClient(
     private fun fetchStoreAppDetails(
         accessToken: String,
         appId: String,
+        hmdType: String? = null,
         onFailure: (MetaStoreException) -> Unit = {},
     ): EntitlementApplication? {
         val variables = buildJsonObject {
             put("itemId", appId)
-            put("hmdType", JsonNull)
+            if (hmdType.isNullOrBlank()) {
+                put("hmdType", JsonNull)
+            } else {
+                put("hmdType", hmdType)
+            }
             put("requestPDPAssetsAsPNG", false)
         }.toString()
         var fallbackApp: EntitlementApplication? = null
@@ -472,78 +528,366 @@ class MetaStoreClient(
         return "$BINARY_DOWNLOAD_BASE_URL?id=$encodedId&access_token=$encodedToken"
     }
 
+    fun resolveDownloadUrl(rawUri: String?, binaryId: String?, accessToken: String): String {
+        val trimmedUri = rawUri?.trim().orEmpty()
+        if (trimmedUri.isBlank()) {
+            return binaryId?.takeIf { it.isNotBlank() }?.let { buildBinaryDownloadUrl(it, accessToken) }.orEmpty()
+        }
+        val parsed = runCatching { URI(trimmedUri) }.getOrNull()
+        val host = parsed?.host?.lowercase().orEmpty()
+        val path = parsed?.path?.lowercase().orEmpty()
+        val isOculusBinaryEndpoint = (host == "oculus.com" || host.endsWith(".oculus.com")) &&
+            path.contains("/binaries/download")
+        if (!isOculusBinaryEndpoint) {
+            return trimmedUri
+        }
+
+        val rawQuery = parsed?.rawQuery.orEmpty()
+        val queryParams = rawQuery.split('&').filter { it.isNotBlank() }
+        val hasAccessToken = queryParams.any { param ->
+            val key = param.substringBefore('=')
+            val value = param.substringAfter('=', "")
+            key == "access_token" && value.isNotBlank()
+        }
+        if (hasAccessToken) {
+            return trimmedUri
+        }
+        val hasBinaryId = queryParams.any { param ->
+            val key = param.substringBefore('=')
+            val value = param.substringAfter('=', "")
+            key == "id" && value.isNotBlank()
+        }
+        if (!hasBinaryId && !binaryId.isNullOrBlank()) {
+            return buildBinaryDownloadUrl(binaryId, accessToken)
+        }
+        if (accessToken.isBlank()) {
+            return trimmedUri
+        }
+        val encodedToken = URLEncoder.encode(accessToken, StandardCharsets.UTF_8.name())
+        val baseWithoutFragment = trimmedUri.substringBefore('#')
+        val fragment = if ('#' in trimmedUri) "#" + trimmedUri.substringAfter('#') else ""
+        val baseWithoutQuery = baseWithoutFragment.substringBefore('?')
+        val cleanedParams = queryParams.filterNot { param ->
+            param.substringBefore('=') == "access_token"
+        } + "access_token=$encodedToken"
+        return "$baseWithoutQuery?${cleanedParams.joinToString("&")}$fragment"
+    }
+
+    private fun buildCandidateUrls(
+        preferredUri: String?,
+        binaryId: String?,
+        accessToken: String,
+        preferCanonicalFirst: Boolean,
+    ): List<String> {
+        val canonical = binaryId?.takeIf { it.isNotBlank() }?.let { buildBinaryDownloadUrl(it, accessToken) }
+        val resolvedFromUri = preferredUri?.takeIf { it.isNotBlank() }?.let { resolveDownloadUrl(it, binaryId, accessToken) }
+        return buildList {
+            if (preferCanonicalFirst) {
+                canonical?.takeIf { it.isNotBlank() }?.let { add(it) }
+                resolvedFromUri?.takeIf { it.isNotBlank() && it !in this }?.let { add(it) }
+            } else {
+                resolvedFromUri?.takeIf { it.isNotBlank() }?.let { add(it) }
+                canonical?.takeIf { it.isNotBlank() && it !in this }?.let { add(it) }
+            }
+        }
+    }
+
+    private fun isHttp404(error: Throwable): Boolean {
+        if (error is MetaBinaryHttpException) {
+            return error.statusCode == 404
+        }
+        val msg = error.message.orEmpty()
+        return msg.contains("HTTP 404") || msg.contains("404 Not Found", ignoreCase = true)
+    }
+
+    private fun collectFallbackBinaryCandidates(
+        accessToken: String,
+        appId: String,
+        excludeBinaryIds: Set<String>,
+    ): List<GraphQlBinary> {
+        if (appId.isBlank()) {
+            return emptyList()
+        }
+        val byId = LinkedHashMap<String, GraphQlBinary>()
+        fun record(binary: GraphQlBinary?) {
+            if (binary == null || binary.id.isBlank() || binary.id in excludeBinaryIds) {
+                return
+            }
+            if (!isAndroidOrUnknownBinary(binary)) {
+                return
+            }
+            byId.putIfAbsent(binary.id, binary)
+        }
+        fun recordFromApp(item: EntitlementApplication?) {
+            if (item == null) {
+                return
+            }
+            record(item.viewerReleaseChannel?.latestSupportedBinary)
+            record(item.latestSupportedBinary)
+            record(item.liveReleaseChannel?.latestSupportedBinary)
+            val channels = item.releaseChannels?.nodes ?: emptyList()
+            channels.filter { it.channelName.equals("LIVE", ignoreCase = true) }
+                .forEach { record(it.latestSupportedBinary) }
+            channels.forEach { record(it.latestSupportedBinary) }
+            item.supportedBinaries?.allBinaries()?.forEach { record(it) }
+        }
+
+        for (hmdType in STORE_FALLBACK_HMD_TYPES) {
+            recordFromApp(fetchStoreAppDetails(accessToken, appId, hmdType = hmdType))
+            if (byId.size >= MAX_FALLBACK_BINARY_CANDIDATES) {
+                break
+            }
+        }
+        if (byId.size < MAX_FALLBACK_BINARY_CANDIDATES) {
+            recordFromApp(fetchReleaseChannelApp(accessToken, appId))
+        }
+        if (byId.size < MAX_FALLBACK_BINARY_CANDIDATES) {
+            recordFromApp(fetchVersionHistoryApp(accessToken, appId))
+        }
+        return byId.values.take(MAX_FALLBACK_BINARY_CANDIDATES)
+    }
+
+    private fun downloadWithUrlFallbacks(
+        urls: List<String>,
+        target: File,
+        displayName: String,
+        binaryId: String?,
+        onBytesRead: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ) {
+        var lastError: Throwable? = null
+        for (url in urls) {
+            if (Thread.currentThread().isInterrupted) {
+                throw InterruptedIOException("Binary download cancelled.")
+            }
+            try {
+                downloader.downloadFile(url, target, onBytesRead)
+                return
+            } catch (error: Throwable) {
+                lastError = error
+                if (!isHttp404(error)) {
+                    throw error
+                }
+            }
+        }
+        val cause = lastError
+        val idDetail = binaryId?.takeIf { it.isNotBlank() }?.let { " (id=$it)" }.orEmpty()
+        throw MetaBinaryHttpException(
+            statusCode = 404,
+            message = "Binary download failed with HTTP 404 for $displayName$idDetail. Meta rejected this binary — verify ownership or re-sign in to Meta.",
+            cause = cause,
+        )
+    }
+
     fun downloadQuestPackage(
         accessToken: String,
         app: QuestLibraryApp,
         targetDirectory: File,
         onProgress: (DownloadProgress) -> Unit = {},
     ): DownloadedQuestPackage {
-        val resolved = resolveAppBinary(accessToken, app)
-        if (resolved.latestBinaryId.isBlank()) {
-            throw MetaStoreException("No downloadable Android binary found for ${resolved.displayName}.")
+        val initialResolved = resolveAppBinary(accessToken, app)
+        if (initialResolved.latestBinaryId.isBlank()) {
+            throw MetaStoreException("No downloadable Android binary found for ${initialResolved.displayName}.")
         }
 
         targetDirectory.mkdirs()
-        val packageSlug = resolved.packageName.ifBlank { "quest_${resolved.appId}" }
-        val apkName = "${packageSlug}-${resolved.versionCode.coerceAtLeast(1L)}.apk"
-        val apkFile = File(targetDirectory, apkName)
 
-        val obbDirectory = File(targetDirectory, "obb/$packageSlug")
-        val obbId = resolved.obbBinaryId?.takeIf { it.isNotBlank() }
-        val obbName = obbId?.let {
-            resolved.obbFileName?.takeIf { name -> name.isNotBlank() }
-                ?: "main.${resolved.versionCode.coerceAtLeast(1L)}.$packageSlug.obb"
+        fun buildFileNames(resolvedApp: QuestLibraryApp): Triple<String, String, File> {
+            val packageSlug = resolvedApp.packageName.ifBlank { "quest_${resolvedApp.appId}" }
+            val apkName = "${packageSlug}-${resolvedApp.versionCode.coerceAtLeast(1L)}.apk"
+            val apkFile = File(targetDirectory, apkName)
+            return Triple(packageSlug, apkName, apkFile)
         }
-        val requiredAssets = resolved.assetFiles.filter {
-            it.isRequired && (it.uri.isNotBlank() || it.id.isNotBlank())
+
+        fun extractRequiredAssets(resolvedApp: QuestLibraryApp, obbId: String?, obbName: String?): List<QuestAssetFile> {
+            return resolvedApp.assetFiles.filter { asset ->
+                if (!asset.isRequired || (asset.uri.isBlank() && asset.id.isBlank())) {
+                    return@filter false
+                }
+                if (!obbId.isNullOrBlank() && asset.id == obbId) {
+                    return@filter false
+                }
+                if (!obbName.isNullOrBlank() && asset.fileName.equals(obbName, ignoreCase = true)) {
+                    return@filter false
+                }
+                true
+            }
         }
 
         data class PlannedDownload(
-            val url: String,
+            val urls: List<String>,
             val target: File,
             val displayName: String,
+            val binaryId: String?,
             val expectedBytes: Long,
         )
 
-        val plannedDownloads = buildList {
-            add(
-                PlannedDownload(
-                    url = buildBinaryDownloadUrl(resolved.latestBinaryId, accessToken),
-                    target = apkFile,
-                    displayName = apkName,
-                    expectedBytes = resolved.binarySizeBytes.coerceAtLeast(0L),
+        var activeResolved = initialResolved
+        var (packageSlug, apkName, apkFile) = buildFileNames(activeResolved)
+
+        val initialObbId = activeResolved.obbBinaryId?.takeIf { it.isNotBlank() }
+        val initialObbName = initialObbId?.let {
+            activeResolved.obbFileName?.takeIf { name -> name.isNotBlank() }
+                ?: "main.${activeResolved.versionCode.coerceAtLeast(1L)}.$packageSlug.obb"
+        }
+        val initialExtraBytes = (if (initialObbId != null) activeResolved.obbSizeBytes.coerceAtLeast(0L) else 0L) +
+            extractRequiredAssets(activeResolved, initialObbId, initialObbName).sumOf { it.sizeBytes.coerceAtLeast(0L) }
+
+        var lastApkDownloaded = 0L
+        val primaryApkUrls = buildCandidateUrls(
+            preferredUri = activeResolved.binaryDownloadUri,
+            binaryId = activeResolved.latestBinaryId,
+            accessToken = accessToken,
+            preferCanonicalFirst = true,
+        )
+
+        try {
+            downloadWithUrlFallbacks(
+                urls = primaryApkUrls,
+                target = apkFile,
+                displayName = apkName,
+                binaryId = activeResolved.latestBinaryId,
+            ) { downloaded, reportedTotal ->
+                lastApkDownloaded = downloaded
+                val effectiveApkTotal = maxOf(
+                    downloaded,
+                    if (reportedTotal > 0L) reportedTotal else activeResolved.binarySizeBytes.coerceAtLeast(0L),
                 )
+                val aggregateTotal = maxOf(downloaded, effectiveApkTotal + initialExtraBytes)
+                onProgress(DownloadProgress(downloaded, aggregateTotal, apkName))
+            }
+        } catch (primaryError: Throwable) {
+            if (!isHttp404(primaryError)) {
+                throw primaryError
+            }
+            val triedIds = mutableSetOf(activeResolved.latestBinaryId)
+            val fallbackCandidates = collectFallbackBinaryCandidates(
+                accessToken = accessToken,
+                appId = activeResolved.appId,
+                excludeBinaryIds = triedIds,
             )
+            var fallbackSucceeded = false
+
+            for (candidate in fallbackCandidates) {
+                if (Thread.currentThread().isInterrupted) {
+                    throw InterruptedIOException("Binary download cancelled.")
+                }
+                triedIds.add(candidate.id)
+                val candidateBase = activeResolved.copy(
+                    latestBinaryId = candidate.id,
+                    versionName = candidate.version,
+                    versionCode = candidate.effectiveVersionCode().coerceAtLeast(0L),
+                    packageName = candidate.packageName.ifBlank { activeResolved.packageName },
+                    binarySizeBytes = candidate.effectiveSizeBytes().coerceAtLeast(0L),
+                    binaryDownloadUri = candidate.uri,
+                    obbBinaryId = null,
+                    obbFileName = null,
+                    obbSizeBytes = 0L,
+                    obbDownloadUri = null,
+                    assetFiles = emptyList(),
+                )
+                val (candSlug, candApkName, candApkFile) = buildFileNames(candidateBase)
+                val candUrls = buildCandidateUrls(
+                    preferredUri = candidateBase.binaryDownloadUri,
+                    binaryId = candidateBase.latestBinaryId,
+                    accessToken = accessToken,
+                    preferCanonicalFirst = true,
+                )
+                try {
+                    lastApkDownloaded = 0L
+                    downloadWithUrlFallbacks(
+                        urls = candUrls,
+                        target = candApkFile,
+                        displayName = candApkName,
+                        binaryId = candidateBase.latestBinaryId,
+                    ) { downloaded, reportedTotal ->
+                        lastApkDownloaded = downloaded
+                        val effectiveApkTotal = maxOf(
+                            downloaded,
+                            if (reportedTotal > 0L) reportedTotal else candidateBase.binarySizeBytes.coerceAtLeast(0L),
+                        )
+                        onProgress(DownloadProgress(downloaded, maxOf(downloaded, effectiveApkTotal), candApkName))
+                    }
+                    activeResolved = enrichBinaryMetadata(accessToken, candidateBase)
+                    packageSlug = activeResolved.packageName.ifBlank { candSlug }
+                    apkName = candApkName
+                    apkFile = candApkFile
+                    fallbackSucceeded = true
+                    break
+                } catch (candidateError: Throwable) {
+                    if (!isHttp404(candidateError)) {
+                        throw candidateError
+                    }
+                }
+            }
+
+            if (!fallbackSucceeded) {
+                throw primaryError
+            }
+        }
+
+        var completedBytes = apkFile.length().takeIf { it > 0L } ?: lastApkDownloaded
+
+        val obbDirectory = File(targetDirectory, "obb/$packageSlug")
+        val obbId = activeResolved.obbBinaryId?.takeIf { it.isNotBlank() }
+        val obbName = obbId?.let {
+            activeResolved.obbFileName?.takeIf { name -> name.isNotBlank() }
+                ?: "main.${activeResolved.versionCode.coerceAtLeast(1L)}.$packageSlug.obb"
+        }
+        val requiredAssets = extractRequiredAssets(activeResolved, obbId, obbName)
+
+        val downloadedAssetTargets = mutableListOf<File>()
+        val extraDownloads = buildList {
             if (obbId != null && obbName != null) {
                 add(
                     PlannedDownload(
-                        url = buildBinaryDownloadUrl(obbId, accessToken),
+                        urls = buildCandidateUrls(
+                            preferredUri = activeResolved.obbDownloadUri,
+                            binaryId = obbId,
+                            accessToken = accessToken,
+                            preferCanonicalFirst = true,
+                        ),
                         target = File(obbDirectory, obbName),
                         displayName = obbName,
-                        expectedBytes = resolved.obbSizeBytes.coerceAtLeast(0L),
+                        binaryId = obbId,
+                        expectedBytes = activeResolved.obbSizeBytes.coerceAtLeast(0L),
                     )
                 )
             }
             requiredAssets.forEach { asset ->
                 val fileName = asset.fileName.ifBlank { "${asset.id}.asset" }
-                add(
-                    PlannedDownload(
-                        url = asset.uri.ifBlank { buildBinaryDownloadUrl(asset.id, accessToken) },
-                        target = File(obbDirectory, fileName),
-                        displayName = fileName,
-                        expectedBytes = asset.sizeBytes.coerceAtLeast(0L),
-                    )
+                val assetUrls = buildCandidateUrls(
+                    preferredUri = asset.uri,
+                    binaryId = asset.id,
+                    accessToken = accessToken,
+                    preferCanonicalFirst = false,
                 )
+                if (assetUrls.isNotEmpty()) {
+                    val assetTarget = File(obbDirectory, fileName)
+                    downloadedAssetTargets.add(assetTarget)
+                    add(
+                        PlannedDownload(
+                            urls = assetUrls,
+                            target = assetTarget,
+                            displayName = fileName,
+                            binaryId = asset.id.takeIf { it.isNotBlank() },
+                            expectedBytes = asset.sizeBytes.coerceAtLeast(0L),
+                        )
+                    )
+                }
             }
         }
 
-        var completedBytes = 0L
-        var remainingExpectedBytes = plannedDownloads.sumOf { it.expectedBytes }
+        var remainingExpectedBytes = extraDownloads.sumOf { it.expectedBytes }
 
-        plannedDownloads.forEach { item ->
+        extraDownloads.forEach { item ->
             remainingExpectedBytes = (remainingExpectedBytes - item.expectedBytes).coerceAtLeast(0L)
             var lastFileDownloaded = 0L
-            downloader.downloadFile(item.url, item.target) { downloaded, reportedTotal ->
+            downloadWithUrlFallbacks(
+                urls = item.urls,
+                target = item.target,
+                displayName = item.displayName,
+                binaryId = item.binaryId,
+            ) { downloaded, reportedTotal ->
                 lastFileDownloaded = downloaded
                 val effectiveFileTotal = maxOf(
                     downloaded,
@@ -561,17 +905,13 @@ class MetaStoreClient(
         }
 
         val downloadedObb = if (obbId != null && obbName != null) File(obbDirectory, obbName) else null
-        val downloadedAssets = requiredAssets.map { asset ->
-            val fileName = asset.fileName.ifBlank { "${asset.id}.asset" }
-            File(obbDirectory, fileName)
-        }
 
         return DownloadedQuestPackage(
             apkFile = apkFile,
             obbFile = downloadedObb,
-            assetFiles = downloadedAssets,
-            packageName = resolved.packageName,
-            versionCode = resolved.versionCode,
+            assetFiles = downloadedAssetTargets,
+            packageName = activeResolved.packageName,
+            versionCode = activeResolved.versionCode,
         )
     }
 
@@ -671,6 +1011,10 @@ class MetaStoreClient(
         if (item == null) {
             return null
         }
+        val viewerDirect = item.viewerReleaseChannel?.takeIf { it.id.isNotBlank() }
+        if (viewerDirect != null) {
+            return viewerDirect
+        }
         val liveDirect = item.liveReleaseChannel?.takeIf { it.id.isNotBlank() }
         if (liveDirect != null) {
             return liveDirect
@@ -680,23 +1024,35 @@ class MetaStoreClient(
             ?: channels.firstOrNull { it.id.isNotBlank() }
     }
 
+    private fun isAndroidOrUnknownBinary(binary: GraphQlBinary): Boolean {
+        val typeUpper = binary.typeName.uppercase()
+        if (typeUpper.isNotBlank() && typeUpper.contains("PC")) {
+            return false
+        }
+        val platformUpper = binary.platform.uppercase()
+        if (platformUpper.isNotBlank() && !platformUpper.contains("ANDROID")) {
+            return false
+        }
+        return true
+    }
+
     private fun selectBestBinary(item: EntitlementApplication?): GraphQlBinary? {
         if (item == null) {
             return null
         }
-        val direct = item.latestSupportedBinary
-        if (direct != null && direct.id.isNotBlank()) {
-            return direct
-        }
-        val liveDirect = item.liveReleaseChannel?.latestSupportedBinary
-        if (liveDirect != null && liveDirect.id.isNotBlank()) {
-            return liveDirect
-        }
         val channels = item.releaseChannels?.nodes ?: emptyList()
         val liveChannel = channels.firstOrNull { it.channelName.equals("LIVE", ignoreCase = true) }
-        return liveChannel?.latestSupportedBinary?.takeIf { it.id.isNotBlank() }
-            ?: channels.firstOrNull { it.latestSupportedBinary?.id?.isNotBlank() == true }?.latestSupportedBinary
-            ?: item.supportedBinaries?.allBinaries()?.firstOrNull { it.id.isNotBlank() }
+        val candidates = buildList {
+            item.viewerReleaseChannel?.latestSupportedBinary?.let { add(it) }
+            item.latestSupportedBinary?.let { add(it) }
+            item.liveReleaseChannel?.latestSupportedBinary?.let { add(it) }
+            liveChannel?.latestSupportedBinary?.let { add(it) }
+            channels.mapNotNull { it.latestSupportedBinary }.forEach { add(it) }
+            item.supportedBinaries?.allBinaries()?.forEach { add(it) }
+        }.filter { it.id.isNotBlank() }
+
+        return candidates.firstOrNull { isAndroidOrUnknownBinary(it) }
+            ?: candidates.firstOrNull()
     }
 
     private fun mergeBinaryInfo(app: QuestLibraryApp, binary: GraphQlBinary): QuestLibraryApp {
@@ -708,10 +1064,12 @@ class MetaStoreClient(
             versionName = binary.version.ifBlank { app.versionName },
             versionCode = binary.effectiveVersionCode().takeIf { it > 0L } ?: app.versionCode,
             binarySizeBytes = binary.effectiveSizeBytes().takeIf { it > 0L } ?: app.binarySizeBytes,
+            binaryDownloadUri = binary.uri.ifBlank { app.binaryDownloadUri },
             obbBinaryId = obb?.id?.takeIf { it.isNotBlank() } ?: app.obbBinaryId,
             obbFileName = obb?.fileName?.takeIf { it.isNotBlank() } ?: app.obbFileName,
             obbSizeBytes = obb?.size?.toLongOrNull()?.takeIf { it > 0L } ?: app.obbSizeBytes,
-            assetFiles = if (assets.isNotEmpty()) assets else app.assetFiles,
+            obbDownloadUri = obb?.uri?.takeIf { it.isNotBlank() } ?: app.obbDownloadUri,
+            assetFiles = if (assets.isNotEmpty()) mergeAssetFiles(app.assetFiles, assets) else app.assetFiles,
         )
     }
 
